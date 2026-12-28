@@ -90,12 +90,23 @@ int ProcessManager::SpawnProgram(const ProgramSpec& spec, int current_tick) {
 }
 
 int ProcessManager::ForkCurrent(int current_tick) {
-    // [TODO - 成员B] 实现 FORK 系统调用语义：
-    // 1. 若当前运行进程为 init (PID==1) 或不存在，返回 -1。
-    // 2. 分配新子进程 PID，复制父进程的指令段 GetCode() 与下一条指令位置 (GetPC() + 1) 作为子进程起始 PC。
-    // 3. 建立父子关系（parent->AddChild(child_pid)），将子进程加入最高优先级就绪队列（level 0）并返回子进程 PID。
-    (void)current_tick;
-    return -1;
+    // FORK 语义：子进程复制父进程指令段，从父进程 FORK 的下一条指令（PC + 1）开始执行。
+    // 父进程的 PC 由内核在分发 FORK 时负责前进，这里不修改父进程 PC。
+    if (running_pid_ <= 1) return -1;
+    PCB* parent = GetPCB(running_pid_);
+    if (!parent) return -1;
+
+    int pid = next_pid_++;
+    int child_start_pc = static_cast<int>(parent->GetPC()) + 1;
+    PCB* child = new PCB(pid, parent->GetPid(), parent->GetName(), current_tick,
+                         parent->GetCode(), child_start_pc);
+    child->SetPriorityHint(parent->GetPriorityHint());
+    child->SetLastReadyTick(current_tick);
+    pcb_table_[pid] = child;
+    parent->AddChild(pid);
+    // 新建子进程进入最高优先级就绪队列（level 0）；RR 模式下由 EnqueueReady 统一压回 level 0
+    EnqueueReady(pid, 0);
+    return pid;
 }
 
 int ProcessManager::FindZombieChild(const PCB* parent) const {
@@ -109,11 +120,31 @@ int ProcessManager::FindZombieChild(const PCB* parent) const {
 }
 
 bool ProcessManager::WaitCurrent() {
-    // [TODO - 成员B] 实现 WAIT 系统调用：
-    // 1. 检查当前进程是否有 STATE_ZOMBIE 状态的子进程；若有则立即回收（置为 STATE_TERMINATED，
-    //    调用 parent->RemoveChild(zpid)）并返回 true（不阻塞）。
-    // 2. 若仍有活跃子进程，则调用 BlockCurrentProcess(STATE_WAITING) 挂起父进程并返回 false。
-    // 3. 若无任何子进程，直接返回 true。
+    // WAIT 语义：优先回收已退出的僵尸子进程；否则有活跃子进程就阻塞等待；没有子进程直接返回。
+    if (running_pid_ <= 1) return true;
+    PCB* parent = GetPCB(running_pid_);
+    if (!parent) return true;
+
+    // 1. 存在 ZOMBIE 子进程：立即回收（资源已在退出时释放，这里只需注销 PCB 并解除父子关系）
+    int zpid = FindZombieChild(parent);
+    if (zpid > 0) {
+        PCB* zombie = GetPCB(zpid);
+        if (zombie) zombie->SetState(STATE_TERMINATED);
+        parent->RemoveChild(zpid);
+        return true;
+    }
+
+    // 2. 仍有未结束的子进程：父进程阻塞在 STATE_WAITING，等子进程退出时被唤醒
+    const std::vector<int>& children = parent->GetChildren();
+    for (size_t i = 0; i < children.size(); ++i) {
+        PCB* child = GetPCB(children[i]);
+        if (child && child->GetState() != STATE_ZOMBIE && child->GetState() != STATE_TERMINATED) {
+            BlockCurrentProcess(STATE_WAITING);
+            return false;
+        }
+    }
+
+    // 3. 没有子进程（或子进程均已结束）：无需阻塞
     return true;
 }
 
@@ -148,32 +179,77 @@ bool ProcessManager::ExitCurrent(int current_tick) {
     int pid = pcb->GetPid();
     RecordProcessCompletion(pcb, current_tick);
 
-    // [TODO - 成员B] 完善退出与僵尸回收逻辑：
-    // 1. 触发 callbacks_->OnProcessTerminated(pid) 释放内存、锁与磁盘块。
-    // 2. 若父进程正在 STATE_WAITING 等待，则唤醒父进程并回收自身；
-    //    否则（若父进程非 init 且仍存活）先置为 STATE_ZOMBIE 等待父进程 WAIT。
-    // 3. 重新调度下一个就绪进程。
-    pcb->SetState(STATE_TERMINATED);
+    // 1. 通知内核释放内存、锁、设备请求与磁盘块（由内核统一记账，本模块不重复释放）
     if (callbacks_) callbacks_->OnProcessTerminated(pid);
+
+    // 2. 根据父进程状态决定直接回收还是保留 ZOMBIE 等待父进程 WAIT
+    int ppid = pcb->GetParentPid();
+    PCB* parent = (ppid > 0) ? GetPCB(ppid) : NULL;
+    if (parent && parent->GetState() == STATE_WAITING) {
+        // 父进程正在 WAIT：解除父子关系、唤醒父进程，自身直接回收
+        parent->RemoveChild(pid);
+        pcb->SetState(STATE_TERMINATED);
+        if (callbacks_) callbacks_->OnProcessWakeup(ppid, true);
+    } else if (parent && ppid != 1 &&
+               parent->GetState() != STATE_TERMINATED && parent->GetState() != STATE_ZOMBIE) {
+        // 父进程存活但尚未 WAIT：保留僵尸 PCB，等待父进程 WAIT 回收
+        pcb->SetState(STATE_ZOMBIE);
+    } else {
+        // 父进程为 init（init 永不 WAIT）或父进程已不存在：直接回收并从父进程子链表移除
+        pcb->SetState(STATE_TERMINATED);
+        if (parent) parent->RemoveChild(pid);
+    }
+
+    // 3. 重新调度下一个就绪进程
     DispatchNext();
     return true;
 }
 
 bool ProcessManager::ForceAbortProcess(int pid, int current_tick) {
-    // [TODO - 成员B] 实现死锁恢复时的强制终止（供 Kernel 死锁检测回调）：
-    // 1. 禁止终止 init (PID<=1)。
-    // 2. 调用 CascadeTerminate(pid, current_tick) 清理进程及其资源（完成计数与周转统计由该函数自动记录）。
-    // 3. 若当前正在运行的正是该进程，调用 DispatchNext()。
-    (void)pid;
-    (void)current_tick;
-    return false;
+    // 死锁恢复时的强制终止：完成计数与 OnProcessTerminated 由 CascadeTerminate 统一处理，不重复调用。
+    if (pid <= 1) return false;
+    PCB* pcb = GetPCB(pid);
+    if (!pcb || pcb->GetState() == STATE_TERMINATED) return false;
+
+    int ppid = pcb->GetParentPid();
+    PCB* parent = (ppid > 0) ? GetPCB(ppid) : NULL;
+    CascadeTerminate(pid, current_tick);
+    RemoveFromReadyQueues(pid);
+
+    // 从父进程子链表摘除；若父进程正阻塞在 WAIT，则唤醒它，避免父进程永久等待
+    if (parent) {
+        parent->RemoveChild(pid);
+        if (parent->GetState() == STATE_WAITING && callbacks_) {
+            callbacks_->OnProcessWakeup(ppid, true);
+        }
+    }
+
+    if (pid == running_pid_) DispatchNext();
+    return true;
 }
 
 void ProcessManager::ApplyAging(int current_tick) {
-    // [TODO - 成员B] 实现 MLFQ 老化（Aging）防饥饿机制：
-    // 遍历 level 1..NUM_MLFQ_LEVELS-1 的就绪队列，若某进程等待时长 (current_tick - GetLastReadyTick()) >= AGE_THRESHOLD，
-    // 将其提升至更高优先级队列（level - 1）并刷新 last_ready_tick，以优化 W4 平均周转时间 SLA。
-    (void)current_tick;
+    // MLFQ 老化防饥饿：就绪队列中等待时间达到 AGE_THRESHOLD 的进程提升一级。
+    // 只对 MLFQ 有意义；RR 只有一个队列，无需老化。
+    if (policy_ != POLICY_MLFQ) return;
+    for (int lvl = 1; lvl < NUM_MLFQ_LEVELS; ++lvl) {
+        // 先收集再移动，避免边遍历 list 边删除导致迭代器失效
+        std::vector<int> promote;
+        for (std::list<int>::const_iterator it = ready_queues_[lvl].begin();
+             it != ready_queues_[lvl].end(); ++it) {
+            PCB* p = GetPCB(*it);
+            if (!p || p->GetState() != STATE_READY) continue;
+            if (current_tick - p->GetLastReadyTick() >= AGE_THRESHOLD) {
+                promote.push_back(*it);
+            }
+        }
+        for (size_t i = 0; i < promote.size(); ++i) {
+            PCB* p = GetPCB(promote[i]);
+            if (!p || p->GetState() != STATE_READY) continue;
+            p->SetLastReadyTick(current_tick);
+            EnqueueReady(promote[i], lvl - 1);
+        }
+    }
 }
 
 void ProcessManager::OnClockTick(int current_tick) {
@@ -189,9 +265,12 @@ void ProcessManager::OnClockTick(int current_tick) {
     }
     cur->ConsumeCpuTick();
     if (cur->GetQuantumRemaining() <= 0) {
-        // [TODO - 成员B] 在 MLFQ 模式下，时间片用完应执行降级（priority_level + 1，上限 NUM_MLFQ_LEVELS - 1），
-        // 记录 last_ready_tick = current_tick，重新入队并 DispatchNext()。
+        // MLFQ 时间片用完降一级（最低层不再降）；RR 模式由 EnqueueReady 统一压回 level 0 队尾
         int next_lvl = cur->GetPriorityLevel();
+        if (policy_ == POLICY_MLFQ) {
+            next_lvl = cur->GetPriorityLevel() + 1;
+            if (next_lvl >= NUM_MLFQ_LEVELS) next_lvl = NUM_MLFQ_LEVELS - 1;
+        }
         cur->SetLastReadyTick(current_tick);
         EnqueueReady(cur->GetPid(), next_lvl);
         DispatchNext();
@@ -209,10 +288,12 @@ void ProcessManager::BlockCurrentProcess(ProcessState reason) {
 void ProcessManager::WakeupProcess(int pid, bool io_boost) {
     PCB* pcb = GetPCB(pid);
     if (!pcb || pcb->GetState() == STATE_TERMINATED || pcb->GetState() == STATE_ZOMBIE) return;
+    if (pid == running_pid_ && pcb->GetState() == STATE_RUNNING) return;
     int target_lvl = pcb->GetPriorityLevel();
-    // [TODO - 成员B] 当 policy_ == POLICY_MLFQ 且 io_boost == true 时，
-    // 对 I/O 唤醒进程给予优先级提升（如提升至 level 0），减少交互与 I/O 密集型任务等待。
-    (void)io_boost;
+    // MLFQ 下 I/O 唤醒给予优先级提升（提升至最高级 level 0），减少交互与 I/O 密集型任务等待
+    if (policy_ == POLICY_MLFQ && io_boost) {
+        target_lvl = 0;
+    }
     if (callbacks_) pcb->SetLastReadyTick(callbacks_->GetCurrentTick());
     EnqueueReady(pid, target_lvl);
     if (running_pid_ == 1) {
