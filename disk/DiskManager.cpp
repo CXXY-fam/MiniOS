@@ -97,22 +97,37 @@ void HardDisk::RemoveProcess(int pid) {
     FreeAllBlocksOfProcess(pid);
 }
 
+// 为进程 pid 申请 count 个块。成功返回实际分到的块号列表，失败返回空列表。
+// block_owner_[i] 的下标 i 是块号，值是占用者的进程编号（PID）。值为 0 表示空闲。
 std::vector<int> HardDisk::AllocateBlocks(int pid, int count) {
     std::vector<int> allocated;
-    // [TODO - 成员E] 实现空闲块位示图分配：
-    // 统计空闲块数量，若不足 count 则返回空 vector；
-    // 否则按顺序分配 count 个 block_owner_[i] == 0 的块并标记为 pid。
-    (void)pid;
-    (void)count;
+    // 先确认能一次分够，再修改归属表。例如只剩 59 块却申请 60 块时，
+    // 直接返回空列表，原来的 59 块仍然可用，也就不需要撤销部分分配。
+    if (pid <= 0 || count <= 0 || count > GetFreeBlockCount()) return allocated;
+
+    // 从小到大找空闲块，允许块号不连续。例如 1 号块已占用时，可以分到 0、2、3。
+    // 每找到一个空闲块，就登记归属、保存块号，并将还需要的块数 count 减一。
+    for (int i = 0; i < TOTAL_BLOCKS && count > 0; ++i) {
+        if (block_owner_[i] == 0) {
+            block_owner_[i] = pid;
+            allocated.push_back(i);
+            --count;
+        }
+    }
     return allocated;
 }
 
+// 释放单个块。接口只传入块号，因此这里只检查范围和占用状态，不校验调用者身份。
 bool HardDisk::FreeBlock(int blk_id) {
-    // [TODO - 成员E] 释放指定块号的磁盘块（检查越界与是否已分配）。
-    (void)blk_id;
-    return false;
+    // 每盘有 64 个块，合法下标为 0 到 63。先检查边界，才能安全访问数组。
+    if (blk_id < 0 || blk_id >= TOTAL_BLOCKS) return false;
+    // 已经空闲说明没有块可释放，例如连续两次释放同一个块。
+    if (block_owner_[blk_id] == 0) return false;
+    block_owner_[blk_id] = 0;
+    return true;
 }
 
+// 进程退出时按 PID 扫描本盘。已释放的块和其他进程的块都保持原样。
 void HardDisk::FreeAllBlocksOfProcess(int pid) {
     for (int i = 0; i < TOTAL_BLOCKS; ++i) {
         if (block_owner_[i] == pid) block_owner_[i] = 0;
@@ -185,6 +200,8 @@ bool DiskManager::RequestSwapIn(int pid, int page_no, bool is_write) {
     return true;
 }
 
+// DiskManager 负责选盘，HardDisk 负责管理一块盘内的空间。
+// 内核只关心操作是否成功，所以用 !empty() 将非空块号列表转换为 true。
 bool DiskManager::AllocateBlocks(int pid, int disk_id, int count) {
     if (disk_id < 0 || disk_id >= static_cast<int>(disks_.size())) return false;
     return !disks_[disk_id]->AllocateBlocks(pid, count).empty();

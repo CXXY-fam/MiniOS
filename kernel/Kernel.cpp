@@ -56,6 +56,7 @@ void Kernel::OnProcessTerminated(int pid) {
     }
     mem_mgr_->FreeProcessMemory(pid);
     dev_mgr_->ReleaseAllForProcess(pid);
+    // 进程可能在多块盘上都申请过空间。每块盘都要回收它尚未主动释放的块。
     disk_mgr_->RemoveProcessFromAllDisks(pid);
 }
 
@@ -115,8 +116,7 @@ void Kernel::ExecuteOneCpuCycle() {
 
     const Instruction& ins = pcb->CurrentInstruction();
     // [TODO - 成员A（组长）] 完善 13 条指令集（ISA）微内核分发与缺页异常处理与指令重执机制：
-    // 已提供 OP_COMPUTE 与 OP_EXIT 基础示例，请补全 OP_LOAD/OP_STORE（缺页时 PC 不递增并触发 RequestSwapIn）、
-    // OP_DEV_REQ、OP_DISK_R、OP_DISK_W、OP_BLK_ALLOC、OP_BLK_FREE、OP_LOCK、OP_UNLOCK、OP_FORK、OP_WAIT。
+    // 待接入：访存与缺页重试、设备请求、磁盘读写、互斥锁、FORK 和 WAIT。
     switch (ins.op) {
         case OP_COMPUTE: {
             if (pcb->GetComputeLeft() < 0) {
@@ -126,6 +126,27 @@ void Kernel::ExecuteOneCpuCycle() {
             if (pcb->GetComputeLeft() <= 0) {
                 pcb->AdvancePC();
             }
+            break;
+        }
+        // 两条指令共用一段处理逻辑。第一个 case 后不写 break，让申请也进入下面的代码块。
+        case OP_BLK_ALLOC:
+        case OP_BLK_FREE: {
+            // WorkloadLoader 已把指令的两个数字依次存入 arg1 和 arg2。
+            // BLK_ALLOC 0 6：在 0 号盘申请 6 个块，登记在当前进程 pid 名下。
+            // BLK_FREE  0 2：释放 0 号盘上编号为 2 的一个块，这里的 2 是块号。
+            // 条件运算符只执行选中的分支，ok 记录这次申请或释放是否成功。
+            bool alloc = (ins.op == OP_BLK_ALLOC);
+            bool ok = alloc ? disk_mgr_->AllocateBlocks(pid, ins.arg1, ins.arg2)
+                            : disk_mgr_->FreeBlock(ins.arg1, ins.arg2);
+            if (!ok) {
+                std::cerr << "[WARN] " << (alloc ? "BLK_ALLOC" : "BLK_FREE")
+                          << " failed: pid=" << pid << " disk=" << ins.arg1
+                          << " arg=" << ins.arg2 << std::endl;
+            }
+            // 这里只更新块的归属，不发起磁盘读写，因此无需阻塞进程等待中断。
+            // PC（程序计数器）指向当前指令。即使申请失败，也在告警后前进一条，
+            // 否则进程可能一直重复同一个无法满足的请求。
+            pcb->AdvancePC();
             break;
         }
         case OP_EXIT: {
