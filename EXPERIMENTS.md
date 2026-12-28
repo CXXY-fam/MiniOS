@@ -22,3 +22,27 @@ Windows，CLion 2025.2.3，CMake 4.0.2，Ninja 1.12.1，MinGW GCC 13.1.0，Debug
 - CLion 构建另测满盘、重复释放、越界、零数量、错误盘号、再分配和退出。9 步中 5 次预期拒绝，盘 0 最终空闲 64 块。
 - tools/accept.bat 仍为 0/60。W1 跳过 10 条，W2 访存 0 次，W3 跳过 15 → 12 条，寻道量为 0。W4 跳过 120 → 118 条，未通过正确性检查。W3 空间得分依赖设备和读写检查通过。
 - 本地原始输出在 log/day01-blocks/ 下的 clion.txt、dev.txt、bounds.txt、accept.txt，边界输入为 bounds.wk。未提交个人日志。
+
+## E02 · 2026-12-28 下午 · 成员 D 初始工程与接口基线
+
+环境：Windows，PowerShell；`C:\MinGw\bin\g++.exe` 6.3.0，参数 `-std=c++11 -static`。成员配置 `common/MemberConfig.h` 仅保存于本地，角色为 D，未纳入版本控制。
+
+构建命令（工程根目录）：
+
+~~~powershell
+C:\MinGw\bin\g++.exe -std=c++11 -static -I. main.cpp common/KernelRuntime.cpp proc/PCB.cpp proc/ProcessManager.cpp mem/MemoryManager.cpp dev/DeviceManager.cpp disk/DiskManager.cpp kernel/WorkloadLoader.cpp kernel/Kernel.cpp -o MiniOS.exe
+C:\MinGw\bin\g++.exe -std=c++11 -static -I. probe/hw_probe_demo.cpp -o hw_probe_demo.exe
+~~~
+
+两次构建退出码均为 0。`MiniOS.dev` 列出的 21 个工程单元与当前文件一致，C++ 编译参数为 `-std=c++11`，输出名为 `MiniOS.exe`。当前终端环境未检测到 Dev-C++ 5.11 与 CLion 图形界面，因此只完成命令行构建和工程文件兼容性核对，IDE 内 F9 运行待安装环境复核。
+
+| 入口 | 退出码 | 初始框架实测 | 本地输出 |
+|---|---:|---|---|
+| `MiniOS.exe --workload workloads/w1_lifecycle_ipc.wk --trigger day01-d-w1` | 0 | 25 ticks，完成 3 个进程，跳过 10 条指令，泄漏 0/0/0 | `log/day01-d-w1-console.txt` |
+| `MiniOS.exe --workload workloads/w2_vm_swap.wk --trigger day01-d-w2` | 0 | 15 ticks，完成 2 个进程，跳过 13 条指令，泄漏 0/0/0 | `log/day01-d-w2-console.txt` |
+| `MiniOS.exe --workload workloads/w3_dev_disk.wk --trigger day01-d-w3` | 0 | 21 ticks，完成 4 个进程，跳过 12 条指令，泄漏 0/0/0 | `log/day01-d-w3-console.txt` |
+| `hw_probe_demo.exe` | 0 | HAL ABI 202602；2 页工作集 TLB 命中 38、未命中 2 | `log/day01-d-probe-console.txt` |
+
+KernelRuntime 已按本地身份生成 `log/rt_542413460105_20261228_PM.log`。个人配置、运行日志与 `.exe` 均为本地附件，未提交到 Git。上述跳过指令是初始 TODO 的预期结果，不能视为 D 模块功能通过；第 2 天实现 `DeviceManager` 后再由 W1～W3 与 `tools/accept.bat` 验证。
+
+接口梳理形成 [设备与锁接口文档](docs/DEVICE_LOCK_INTERFACES.md)，并暴露出两项需在 #5/#6 联调确认的契约风险：阻塞型 `DEV_REQ/LOCK` 请求被接受后 PC 只能前进一次；`OnProcessBlocked` 已触发调度切换后，`ExecuteOneCpuCycle` 末尾无条件 `OnClockTick` 可能把时间片计到新进程。
