@@ -57,3 +57,12 @@ BLK_FREE 0 2 的第二个参数是块号。初始分到 0～5，释放 2 后仍�
 ~~~
 
 每输入一次 step，再输入 show i。五轮后输入 quit。两盘空闲块数依次为 (58,64)、(59,64)、(59,64)、(59,60)、(64,64)。第三轮故意申请 60 块，应出现一次失败提示。该测试只验证空间管理，不覆盖磁头调度。
+
+## 设备、互斥锁与退出清理（D）
+
+D 模块的详细接口、队列状态、等待图和退出清理契约见 [设备与锁接口梳理](DEVICE_LOCK_INTERFACES.md)。联调时重点确认：
+
+- `DEV_REQ` 的独占设备与满假脱机队列会阻塞，但请求被接受后 PC 应只前进一次；不能靠 `RequestDevice` 的单个布尔值决定是否重执。
+- `LOCK` 等待队列按 FIFO 移交，`UNLOCK` 只允许持有者释放，并在移交时只唤醒队首一次。
+- `Kernel::OnProcessTerminated` 最终调用 `dev_mgr_->ReleaseAllForProcess(pid)`，必须同时清理活动设备、假脱机缓冲区、设备等待队列、持锁与锁等待队列。
+- 当前 `ExecuteOneCpuCycle` 在可能已经 `DispatchNext` 后仍调用 `OnClockTick`，需要 A/B/D 在接入阻塞指令时确认时间片只计给本周期实际运行的进程。
