@@ -1,0 +1,14 @@
+.idea/*
+!.idea/encodings.xml
+cmake-build-*/
+build/
+*.exe
+*.o
+*.obj
+*.layout
+Makefile.win
+common/MemberConfig.h
+log/*
+!log/README.txt
+__pycache__/
+*.pyc

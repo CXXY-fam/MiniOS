@@ -1,0 +1,230 @@
+#include "DiskManager.h"
+#include "../hw_hal/hw_hal_loader.h"
+#include <iostream>
+#include <cstdlib>
+#include <climits>
+
+namespace minios {
+
+HardDisk::HardDisk(int disk_id, DiskSchedPolicy policy)
+    : disk_id_(disk_id),
+      policy_(policy),
+      direction_(DIR_INC),
+      active_req_(-1, 0, false, -1, false),
+      current_track_(0),
+      remaining_ticks_(0),
+      total_seek_(0),
+      completed_count_(0),
+      block_owner_(TOTAL_BLOCKS, 0) {}
+
+HardDisk::~HardDisk() {}
+
+int HardDisk::ComputeServiceTicks(int from_track, const DiskRequest& req) const {
+    if (HwHal::IsReady()) {
+        int is_write = req.is_write ? 1 : 0;
+        int qd = static_cast<int>(io_queue_.size()) + 1;
+        return HwHal::Get().disk_calc_service_cycles(disk_id_, from_track, req.track, is_write, qd);
+    }
+    int dist = std::abs(req.track - from_track);
+    int t = 1 + (dist / 25);
+    return (t < 1) ? 1 : t;
+}
+
+void HardDisk::StartRequest(const DiskRequest& req) {
+    int old_track = current_track_;
+    int dist = std::abs(req.track - old_track);
+    total_seek_ += dist;
+    if (req.track > old_track) direction_ = DIR_INC;
+    else if (req.track < old_track) direction_ = DIR_DEC;
+    current_track_ = req.track;
+    active_req_ = req;
+    remaining_ticks_ = ComputeServiceTicks(old_track, req);
+}
+
+void HardDisk::InsertSCAN(const DiskRequest& req) {
+    // [TODO - 成员E] 实现磁盘扫描类调度算法（如 SCAN/LOOK）的队列有序插入逻辑，亦可结合 FCFS/SSTF 对比调优。
+    io_queue_.push_back(req);
+}
+
+std::list<DiskRequest>::iterator HardDisk::PickNextSSTF() {
+    // [TODO - 成员E] 实现 SSTF（最短寻道时间优先）选择：
+    // 在 io_queue_ 中选取距离 current_track_ 最近的请求迭代器返回。
+    return io_queue_.begin();
+}
+
+void HardDisk::SubmitRequest(const DiskRequest& req) {
+    if (IsIdle()) {
+        StartRequest(req);
+    } else {
+        if (policy_ == DISK_SCAN || policy_ == DISK_LOOK) {
+            InsertSCAN(req);
+        } else {
+            io_queue_.push_back(req);
+        }
+    }
+}
+
+bool HardDisk::StepTick(DiskRequest& out_done) {
+    if (IsIdle()) return false;
+    remaining_ticks_--;
+    if (remaining_ticks_ > 0) return false;
+
+    out_done = active_req_;
+    completed_count_++;
+    active_req_ = DiskRequest(-1, 0, false, -1, false);
+
+    if (!io_queue_.empty()) {
+        std::list<DiskRequest>::iterator next_it = io_queue_.begin();
+        if (policy_ == DISK_SSTF) {
+            next_it = PickNextSSTF();
+        }
+        DiskRequest next_req = *next_it;
+        io_queue_.erase(next_it);
+        StartRequest(next_req);
+    }
+    return true;
+}
+
+void HardDisk::RemoveProcess(int pid) {
+    for (std::list<DiskRequest>::iterator it = io_queue_.begin(); it != io_queue_.end(); ) {
+        if (it->pid == pid) it = io_queue_.erase(it);
+        else ++it;
+    }
+    if (active_req_.pid == pid) {
+        active_req_ = DiskRequest(-1, 0, false, -1, false);
+        remaining_ticks_ = 0;
+    }
+    FreeAllBlocksOfProcess(pid);
+}
+
+std::vector<int> HardDisk::AllocateBlocks(int pid, int count) {
+    std::vector<int> allocated;
+    // [TODO - 成员E] 实现空闲块位示图分配：
+    // 统计空闲块数量，若不足 count 则返回空 vector；
+    // 否则按顺序分配 count 个 block_owner_[i] == 0 的块并标记为 pid。
+    (void)pid;
+    (void)count;
+    return allocated;
+}
+
+bool HardDisk::FreeBlock(int blk_id) {
+    // [TODO - 成员E] 释放指定块号的磁盘块（检查越界与是否已分配）。
+    (void)blk_id;
+    return false;
+}
+
+void HardDisk::FreeAllBlocksOfProcess(int pid) {
+    for (int i = 0; i < TOTAL_BLOCKS; ++i) {
+        if (block_owner_[i] == pid) block_owner_[i] = 0;
+    }
+}
+
+int HardDisk::GetFreeBlockCount() const {
+    int cnt = 0;
+    for (int i = 0; i < TOTAL_BLOCKS; ++i) {
+        if (block_owner_[i] == 0) cnt++;
+    }
+    return cnt;
+}
+
+void HardDisk::PrintStatus() const {
+    std::cout << "[DISK#" << disk_id_ << "] Head=" << current_track_
+              << " TotalSeek=" << total_seek_
+              << " Done=" << completed_count_
+              << " Queue=" << io_queue_.size()
+              << " FreeBlks=" << GetFreeBlockCount() << "/" << TOTAL_BLOCKS << std::endl;
+}
+
+// ==================== DiskManager ====================
+
+DiskManager::DiskManager(int num_disks, DiskSchedPolicy policy, IKernelCallbacks* callbacks)
+    : callbacks_(callbacks), ssd_swap_counter_(0) {
+    if (num_disks < 1) num_disks = 1;
+    for (int i = 0; i < num_disks; ++i) {
+        disks_.push_back(new HardDisk(i, policy));
+    }
+}
+
+DiskManager::~DiskManager() {
+    for (size_t i = 0; i < disks_.size(); ++i) delete disks_[i];
+    disks_.clear();
+}
+
+void DiskManager::StepDisks() {
+    int now_tick = callbacks_ ? callbacks_->GetCurrentTick() : 0;
+    for (size_t i = 0; i < disks_.size(); ++i) {
+        DiskRequest done;
+        if (disks_[i]->StepTick(done)) {
+            if (HwHal::IsReady()) {
+                int irq_c = HwHal::Get().irq_on_io_complete(now_tick);
+                if (irq_c > 0 && callbacks_) callbacks_->OnHardwareIrqCycles(irq_c);
+            }
+            if (done.is_swap) {
+                if (callbacks_) callbacks_->OnSwapInComplete(done.pid, done.swap_page, done.is_write);
+            } else {
+                if (callbacks_) callbacks_->OnProcessWakeup(done.pid, true);
+            }
+        }
+    }
+}
+
+bool DiskManager::RequestDiskIO(int pid, int disk_id, int track, bool is_write) {
+    if (disk_id < 0 || disk_id >= static_cast<int>(disks_.size())) return false;
+    disks_[disk_id]->SubmitRequest(DiskRequest(pid, track, false, -1, is_write));
+    if (callbacks_) callbacks_->OnProcessBlocked(pid, STATE_BLOCKED_IO);
+    return true;
+}
+
+bool DiskManager::RequestSwapIn(int pid, int page_no, bool is_write) {
+    if (disks_.empty()) return false;
+    // 默认将对换区固定在 Disk 0 内圈高磁道（150~197）
+    // 提示：可通过 probe/hw_probe_demo.cpp 实测 Disk 0 与 Disk 1 的物理延迟特征后再做通道优化
+    int swap_track = 150 + ((pid * 7 + page_no * 5) % 48);
+    disks_[0]->SubmitRequest(DiskRequest(pid, swap_track, true, page_no, is_write));
+    if (callbacks_) callbacks_->OnProcessBlocked(pid, STATE_BLOCKED_PF);
+    return true;
+}
+
+bool DiskManager::AllocateBlocks(int pid, int disk_id, int count) {
+    if (disk_id < 0 || disk_id >= static_cast<int>(disks_.size())) return false;
+    return !disks_[disk_id]->AllocateBlocks(pid, count).empty();
+}
+
+bool DiskManager::FreeBlock(int disk_id, int blk_id) {
+    if (disk_id < 0 || disk_id >= static_cast<int>(disks_.size())) return false;
+    return disks_[disk_id]->FreeBlock(blk_id);
+}
+
+void DiskManager::RemoveProcessFromAllDisks(int pid) {
+    for (size_t i = 0; i < disks_.size(); ++i) disks_[i]->RemoveProcess(pid);
+}
+
+long long DiskManager::GetTotalSeekAllDisks() const {
+    long long s = 0;
+    for (size_t i = 0; i < disks_.size(); ++i) s += disks_[i]->GetTotalSeek();
+    return s;
+}
+
+int DiskManager::CountUsedBlocksAllDisks() const {
+    int used = 0;
+    for (size_t i = 0; i < disks_.size(); ++i) used += disks_[i]->GetUsedBlockCount();
+    return used;
+}
+
+bool DiskManager::IsDiskBusy(int disk_id) const {
+    if (disk_id < 0 || disk_id >= static_cast<int>(disks_.size())) return false;
+    return !disks_[disk_id]->IsIdle();
+}
+
+bool DiskManager::HasActiveDiskIO() const {
+    for (size_t i = 0; i < disks_.size(); ++i) {
+        if (!disks_[i]->IsIdle()) return true;
+    }
+    return false;
+}
+
+void DiskManager::PrintDiskSnapshot() const {
+    for (size_t i = 0; i < disks_.size(); ++i) disks_[i]->PrintStatus();
+}
+
+} // namespace minios

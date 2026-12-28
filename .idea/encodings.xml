@@ -1,0 +1,17 @@
+<project version="4">
+  <component name="Encoding">
+    <file url="file://$PROJECT_DIR$/common" charset="GBK" />
+    <file url="file://$PROJECT_DIR$/dev" charset="GBK" />
+    <file url="file://$PROJECT_DIR$/disk" charset="GBK" />
+    <file url="file://$PROJECT_DIR$/hw_hal" charset="GBK" />
+    <file url="file://$PROJECT_DIR$/kernel" charset="GBK" />
+    <file url="file://$PROJECT_DIR$/mem" charset="GBK" />
+    <file url="file://$PROJECT_DIR$/probe" charset="GBK" />
+    <file url="file://$PROJECT_DIR$/proc" charset="GBK" />
+    <file url="file://$PROJECT_DIR$/main.cpp" charset="GBK" />
+    <file url="file://$PROJECT_DIR$/MiniOS.dev" charset="GBK" />
+    <file url="file://$PROJECT_DIR$/tools/accept.bat" charset="GBK" />
+    <file url="file://$PROJECT_DIR$/tools/start_gui.bat" charset="GBK" />
+    <file url="file://$PROJECT_DIR$/workloads" charset="GBK" />
+  </component>
+</project>

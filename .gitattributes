@@ -1,0 +1,9 @@
+*.dll binary
+*.cpp -text
+*.h -text
+*.dev -text
+*.bat -text
+*.wk -text
+*.py -text
+*.txt -text
+*.md text eol=lf
