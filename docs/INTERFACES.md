@@ -32,6 +32,16 @@ WorkloadLoader 将负载文本拆成操作码和参数。ExecuteOneCpuCycle 从�
 |FORK、WAIT|B 的 ForkCurrent、WaitCurrent 管理父子进程|待接入|
 |EXIT|B 的 ExitCurrent 通知 OnProcessTerminated，释放内存、设备和磁盘资源|已有入口，完整退出逻辑待 B 补全|
 
+### C 的 W2 缺页流程
+
+`workloads/w2_vm_swap.wk` 配置了 3 个页框，每页 4096 字节。`STORE 100` 访问第 0 页，页内偏移为 100，`is_write=true`。以下是该页起初不在内存时的目标顺序：
+
+1. **地址转换**：内核同步调用 `MemoryManager::TryAccess(pid, vaddr, is_write, out_page_no)`，通过引用取得页号。命中时更新页表项和页框的访问位、写脏位与访问序号，返回 `true`，PC 前进。缺页时累计缺页次数并返回 `false`，PC 留在 `STORE 100`。这里没有独立的地址转换回调。
+2. **缺页阻塞**：内核调用 `DiskManager::RequestSwapIn(pid, page_no, is_write)`。请求提交到 0 号盘后，磁盘管理器回调 `Kernel::OnProcessBlocked(pid, STATE_BLOCKED_PF)`。内核核对当前 PID 后调用 `BlockCurrentProcess(reason)`，切换进程。没有磁盘时请求返回 `false`，不会触发阻塞回调。
+3. **换入完成**：`StepDisks()` 在传输完成时按需调用 `OnHardwareIrqCycles(cycles)`，再回调 `Kernel::OnSwapInComplete(pid, page_no, is_write)`。内核应先调用 `MemoryManager::CompleteSwapIn`，取空闲帧或按 LRU / 改进 CLOCK 置换，建立页表和页框映射，再调用 `WakeupProcess(pid, true)`。进程再次获得 CPU 后重试 `STORE 100`，命中才进入 `LOAD 4200`。普通磁盘 I/O 才走 `OnProcessWakeup`，换入不应重复唤醒。
+
+**初始框架 `0fd6893`**：`disk/DiskManager.cpp` 已有请求提交和回调分流，`kernel/Kernel.cpp` 已有阻塞处理，但 `LOAD/STORE` 仍走默认分支并跳过。`mem/MemoryManager.cpp` 中 `TryAccess` 只算页号、累计访问并固定返回 `true`；`CompleteSwapIn` 和内核的 `OnSwapInComplete` 仍为空。联调时需检查缺页前后 PC、映射建立顺序和唤醒次数。
+
 ### 磁盘块分配示例
 
 BLK_ALLOC 0 6 里的 0 是盘号，6 是数量。内核把当前 PID 和两个参数传给 DiskManager。它先验证盘号，再由 HardDisk 检查空闲总量，按块号从小到大分配。框架用 64 个整数记录归属，0 代表空闲，正数代表占用者 PID。这样退出时可以按 PID 回收。
