@@ -71,12 +71,10 @@ void Kernel::OnProcessWakeup(int pid, bool io_boost) {
 }
 
 void Kernel::OnSwapInComplete(int pid, int page_no, bool is_write) {
-    // [TODO - 成员A（组长）] 缺页换入完成中断回调：
-    // 1. 调用 mem_mgr_->CompleteSwapIn(pid, page_no, is_write) 完成物理页框映射；
-    // 2. 调用 proc_mgr_->WakeupProcess(pid, true) 唤醒进程以重执原 LOAD/STORE 指令。
-    (void)pid;
-    (void)page_no;
-    (void)is_write;
+    PCB* pcb = proc_mgr_->GetPCB(pid);
+    if (!pcb || pcb->GetState() != STATE_BLOCKED_PF) return;
+    mem_mgr_->CompleteSwapIn(pid, page_no, is_write);
+    proc_mgr_->WakeupProcess(pid, true);
 }
 
 void Kernel::LoadPrograms(const std::vector<ProgramSpec>& progs) {
@@ -127,6 +125,21 @@ void Kernel::ExecuteOneCpuCycle() {
             pcb->SetComputeLeft(pcb->GetComputeLeft() - 1);
             if (pcb->GetComputeLeft() <= 0) {
                 pcb->AdvancePC();
+            }
+            break;
+        }
+        case OP_LOAD:
+        case OP_STORE: {
+            const bool write = ins.op == OP_STORE;
+            int page = 0;
+            if (mem_mgr_->TryAccess(pid, ins.arg1, write, page)) {
+                // HAL 返回总延迟，本次指令已经占用一个执行周期。
+                const int cycles = mem_mgr_->GetLastAccessCycles();
+                if (cycles > 1) mem_stall_cycles_ += cycles - 1;
+                pcb->AdvancePC();
+            } else {
+                // 缺页保留 PC，提交后由磁盘回调阻塞；换入完成后重试同一条指令。
+                disk_mgr_->RequestSwapIn(pid, page, write);
             }
             break;
         }
