@@ -14,6 +14,28 @@ Windows，CLion 2025.2.3，CMake 4.0.2，Ninja 1.12.1，MinGW GCC 13.1.0，Debug
 
 后续每次记录版本、输入、策略参数、总完成时间、平均周转时间、最大带权周转时间、泄漏和原始输出路径。每次仅改变一项策略，再测组合。
 
+## C02 · 2026-12-29 上午 · 请求分页（#7）
+
+基于 `05ab731`，Windows x64、VS 2022 Debug，课程 HAL。`MiniOS.exe --workload workloads/w2_vm_swap.wk` 使用 3 帧、4096 字节/页、MLFQ、SCAN。另将副本 `build/w2-clock.wk` 的 CONFIG 第 5 个数从 0 改为 1，仅切换置换策略。
+
+|策略|周期|平均周转|最大带权周转|访问/缺页|换入/写回|完成进程|帧/锁/块泄漏|
+|---|---:|---:|---:|---:|---:|---:|---|
+|LRU|136|112.50|10.00|22/9|9/1|2|0/0/0|
+|改进 CLOCK|136|112.50|10.00|22/9|9/1|2|0/0/0|
+
+- 两次均无跳过，22 次尝试减 9 次缺页等于 13 次 MMU 调用。初测停顿 57，比 HAL 多 13；扣除每次已计入的执行周期后，内核与 HAL 均为 44。总周期为执行 24、访存停顿 44、中断 45、空闲 23。
+- 独立编译 `tests/memory_paging.cpp` 与 `mem/MemoryManager.cpp`，验证 LRU 重访、CLOCK 清洁页优先与第二次机会、单帧脏页重载、重复及迟到回调、PID 隔离与复用。全部通过。本地 MSVC Debug CRT 在 100 轮模块测试前后无堆净增长；该检查不覆盖整个内核。
+- `tools/accept.bat`：W2 三项 20/20，基础合计 20/60。W1、W3 分别跳过 10、4 条，W4 跳过 2 条，未通过。原始输出仅在本地 `log/C02-*.txt`。
+
+### C02 联调 · 仅隔离目录
+
+在 `05ab731`（含进程和磁盘）上组合 C 的 `bdcffd6` 与设备分支 `b9b3315`（#26），用同一套 VS 2022 Debug 构建。以下结果依赖 #26，未将该分支并入 memory。
+
+- `tools/accept.bat`：W1～W3 共 8 项通过，60/60，无跳过，页框、锁、磁盘块均无泄漏。W1 完成 4 个进程、恢复 1 次死锁；W2 仍为 22 次访问、9 次缺页、1 次写回；W3 完成 4 个进程、寻道 235。
+- `MiniOS.exe --case 0`：W4 正确性通过，参考分 72/100。完成 18 个进程，682 周期，平均周转 187.22，最大带权周转 23.96；MMU 调用 64 次，停顿 188 周期与 HAL 一致，泄漏 0/0/0。
+- `MiniOS.exe --workload tests/paging_deadlock.wk`：两进程各持一把锁并写入各自第 0 页，随后互等。强退后存活进程再次读第 0 页。44 周期完成 2 个进程，平均周转 39.00，最大带权周转 7.00；5 次尝试、2 次换入、3 次有效访存，死锁检测和恢复各 1 次，泄漏 0/0/0。
+- `device_locks.wk`、`disk_io.wk`、`blocks.wk` 均正常结束，磁盘块测试按预期拒绝超额申请。原始输出只保存在本地 `log/20261229/integration/`。
+
 ## C01 · 2026-12-28 下午 · 内存接口基线（#3）
 
 `0fd6893`，Windows x64，CMake + VS 2022，MSVC 19.44 Debug。首次构建触发 `MemberConfig.h` 身份检查（C2338），补齐本地配置后构建成功。使用原始负载和默认策略，两次运行退出码均为 0。
@@ -56,7 +78,7 @@ C:\MinGw\bin\g++.exe -std=c++11 -static -I. probe/hw_probe_demo.cpp -o hw_probe_
 | `MiniOS.exe --workload workloads/w3_dev_disk.wk --trigger day01-d-w3` | 0 | 21 ticks，完成 4 个进程，跳过 12 条指令，泄漏 0/0/0 | `log/day01-d-w3-console.txt` |
 | `hw_probe_demo.exe` | 0 | HAL ABI 202602；2 页工作集 TLB 命中 38、未命中 2 | `log/day01-d-probe-console.txt` |
 
-KernelRuntime 已按本地身份生成 `log/rt_542413460105_20261228_PM.log`。个人配置、运行日志与 `.exe` 均为本地附件，未提交到 Git。上述跳过指令是初始 TODO 的预期结果，不能视为 D 模块功能通过；第 2 天实现 `DeviceManager` 后再由 W1～W3 与 `tools/accept.bat` 验证。
+KernelRuntime 已按本地身份生成 `log/rt_<学号>_20261228_PM.log`。个人配置、运行日志与 `.exe` 均为本地附件，未提交到 Git。上述跳过指令是初始 TODO 的预期结果，不能视为 D 模块功能通过；第 2 天实现 `DeviceManager` 后再由 W1～W3 与 `tools/accept.bat` 验证。
 
 接口梳理形成 [设备与锁接口文档](docs/DEVICE_LOCK_INTERFACES.md)，并暴露出两项需在 #5/#6 联调确认的契约风险：阻塞型 `DEV_REQ/LOCK` 请求被接受后 PC 只能前进一次；`OnProcessBlocked` 已触发调度切换后，`ExecuteOneCpuCycle` 末尾无条件 `OnClockTick` 可能把时间片计到新进程。
 
@@ -95,3 +117,57 @@ $compiler = 'D:\APP\biacheng\C\Clion\CLion 2025.2.3\bin\mingw\bin\g++.exe'
 .\MiniOS.exe --workload workloads/w3_dev_disk.wk
 .\tools\accept.bat
 ~~~
+
+## D02 · 2026-12-29 上午 · 设备管理与死锁恢复（#8）
+
+在 main `05ab731` 上修改 `dev/DeviceManager.h/.cpp`，并在 `kernel/Kernel.cpp` 接入 `DEV_REQ`、`LOCK`、`UNLOCK`、`FORK`、`WAIT` 与周期死锁恢复。`DeviceManager` 实现独占设备 FIFO、假脱机容量 3、8 把互斥锁、基于等待图的三色 DFS、最大 PID victim 选择及可重复执行的退出清理。构建和运行使用 `C:\MinGW\bin\g++.exe` 6.3.0，`-std=c++11 -static`；`accept.py` 由临时 Python 3.12.8 执行。
+
+~~~powershell
+C:\MinGW\bin\g++.exe -std=c++11 -static -I. tests/device_manager.cpp dev/DeviceManager.cpp -o device_manager_test.exe
+.\device_manager_test.exe
+C:\MinGW\bin\g++.exe -std=c++11 -static -I. main.cpp common/KernelRuntime.cpp proc/PCB.cpp proc/ProcessManager.cpp mem/MemoryManager.cpp dev/DeviceManager.cpp disk/DiskManager.cpp kernel/WorkloadLoader.cpp kernel/Kernel.cpp -o MiniOS.exe
+python tools/accept.py
+~~~
+
+| 入口 | 结果 | 泄漏 | 本地输出 |
+|---|---|---:|---|
+| `device_manager_test.exe` | 通过：假脱机补位、独占 FIFO、锁去重/移交、等待环、无环图、退出幂等清理 | — | `log/day02-am/device-manager-test.txt` |
+| `tests/device_locks.wk` | 18 ticks，完成 2，跳过 0，死锁 Det=1/Rec=1 | 0/0/0 | `log/day02-am/device_locks.txt` |
+| W1 `w1_lifecycle_ipc.wk` | 26 ticks，完成 4，跳过 0，Det=1/Rec=1 | 0/0/0 | `log/day02-am/w1.txt` |
+| W3 `w3_dev_disk.wk` | 63 ticks，完成 4，跳过 0，Seek=235 | 0/0/0 | `log/day02-am/w3.txt` |
+| W2 `w2_vm_swap.wk` | 回归：15 ticks，完成 2，跳过 13 | 0/0/0 | `log/day02-am/w2.txt` |
+| `tests/disk_io.wk` | 回归：29 ticks，完成 4，跳过 0 | 0/0/0 | `log/day02-am/disk_io.txt` |
+| `tests/blocks.wk` | 回归：5 ticks，完成 1；空间不足告警符合预期 | 0/0/0 | `log/day02-am/blocks.txt` |
+| `tools/accept.py` | **40/60**：W1 20/20、W3 20/20；W2 0/20；W4 正确性失败（Skipped=64，Completed=18） | 0/0/0 | `log/day02-am/accept.txt` |
+
+W1 在接入 B 的 `FORK/WAIT` 分发后由跳过 2 条变为跳过 0；W3 在接入 D 的 `DEV_REQ` 后由跳过 4 条变为跳过 0。W1、W3、锁自测均实测零泄漏；独立 `tests/disk_queue.cpp` 的 FCFS/SSTF/SCAN/LOOK、折返和取消测试也通过。W2 仍是 0 次访存，说明 C 的请求分页与内核 `LOAD/STORE` 尚未联调，属于下一项阻塞；W4 剩余 64 条跳过来自 `LOAD/STORE`。个人运行日志留在 `log/rt_<学号>_20261229_AM.log` 与 `log/rt_<学号>_20261229_PM.log`，未提交到 Git。同步删除 #23 遗留的学号文本。
+
+## E03 · 2026-12-29 下午 · 内核指令与回调
+
+基线为 leader 的 2581039，未拉取组员新代码。CLion 自带 GCC 13.1.0、CMake Debug，另用 Dev-C++ 5.11 所附 GCC 4.9.2 按 MiniOS.dev 清单命令行编译。以下输出保存在本地 log/day02-pm/，dev- 前缀为第二套编译器的结果。
+
+### 真实程序与课程自检
+
+- 两套构建运行 tests/fork_wait.wk、tests/disk_io.wk 与 W1～W4，六组分别输出一致（family、io、w1～w4 的 txt）。磁盘块五步测试通过（blocks.txt）。
+- 复现父子进程时，在 Windows PowerShell 工程根目录运行 `.\MiniOS.exe --workload tests/fork_wait.wk --interactive`，依次输入 step 2、step 3、run、quit。fork.txt 中第 2 周期父进程 WAITING、子进程从 PC=1 开始，第 5 周期父进程恢复，7 周期完成 2 个进程。
+- tools/accept.bat 实测 34/60（accept.txt）。W1 得 14，死锁检测和恢复均为 0。W2 得 0，13 次访问、0 次缺页。W3 得 20，寻道量 365，设备仍为占位实现。四组泄漏计数均为 0，尚不足以确认真实资源清理。
+- W4 显示 100/100，但 MmuCalls=0，MinMmu=64，未完成真实访存，排除出性能对照。硬件独立测量 cycles.cpp 与 cycles.txt 的三次访问总周期/额外停顿为 5/4、1/0、1/0。
+
+### 模拟接口隔离测试
+
+本地 make_stubs.py 仅生成独立测试用的 C/D 替身，check.cpp 链接实际 Kernel、DiskManager 和进程模块。check.txt 验证一次写缺页后重试、4 周期停顿、设备唤醒、模拟等待环 [3,2] 终止 PID 3 并恢复幸存进程。替身未参与 MiniOS.exe 构建、课程自检或评分。
+
+## E04 · 2026-12-29 四人联合自检
+
+以 main 05ab731（含 #25）为基底，采用 #28 d6e5e11 的 Kernel.cpp、内存头文件和进程测试，#26 b9b3315 的设备模块与测试，#27 7b8267d 的内存实现与测试。内核同名分支不重复插入。独立工作树验证，未合入远端。
+
+|入口|结果|
+|---|---|
+|W1|20/20，完成 4 个进程，25 周期，死锁检测及恢复各 1 次|
+|W2|20/20，22 次访问，9 次缺页，1 次换出、9 次换入，136 周期|
+|W3|20/20，4 个进程完成，寻道量 235，63 周期|
+|W4|72/100，682 周期，平均周转 187.22，最大带权周转 23.96。硬件访存 64 次，停顿 188 周期，中断 280 周期|
+
+CLion 附带 GCC 13.1.0（CMake Debug）和 Dev-C++ 5.11 附带 GCC 4.9.2（按 MiniOS.dev 清单命令行编译），C++11。5 个 tests/*.wk 和四个公开测试的输出逐字节一致，W1～W4 资源泄漏均为 0。另通过设备、内存、磁盘三个独立测试，磁盘块五步检查、双环恢复检查通过。未运行教师端 T1～T4。
+
+本地证据保存在独立工作树 log/integration/，accept.txt 为实际 tools/accept.bat 输出，dev- 前缀为第二套构建输出，two-cycles.wk 为双环测试输入。工作树根目录下双击 tools/accept.bat 可复测。

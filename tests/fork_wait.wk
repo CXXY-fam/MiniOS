@@ -1,0 +1,8 @@
+# RR: parent forks at PC 0, waits at PC 1, then continues at PC 2.
+CONFIG 16384 4096 2 0 0 0
+PROC family 0 0
+  FORK
+  WAIT
+  COMPUTE 1
+  EXIT
+ENDPROC

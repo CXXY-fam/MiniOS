@@ -1,6 +1,7 @@
 #include "Kernel.h"
 #include "../hw_hal/hw_hal_loader.h"
 #include <iostream>
+#include <algorithm>
 
 namespace minios {
 
@@ -71,12 +72,13 @@ void Kernel::OnProcessWakeup(int pid, bool io_boost) {
 }
 
 void Kernel::OnSwapInComplete(int pid, int page_no, bool is_write) {
-    // [TODO - 成员A（组长）] 缺页换入完成中断回调：
-    // 1. 调用 mem_mgr_->CompleteSwapIn(pid, page_no, is_write) 完成物理页框映射；
-    // 2. 调用 proc_mgr_->WakeupProcess(pid, true) 唤醒进程以重执原 LOAD/STORE 指令。
-    (void)pid;
-    (void)page_no;
-    (void)is_write;
+    // 只有仍在等待换页的进程才需要恢复，避免给已退出的进程重新分配页框。
+    PCB* pcb = proc_mgr_->GetPCB(pid);
+    if (!pcb || pcb->GetState() != STATE_BLOCKED_PF) return;
+
+    // 磁盘传输完成后，先建立页表映射，再唤醒进程。原来的读写指令还要重试。
+    mem_mgr_->CompleteSwapIn(pid, page_no, is_write);
+    proc_mgr_->WakeupProcess(pid, true);
 }
 
 void Kernel::LoadPrograms(const std::vector<ProgramSpec>& progs) {
@@ -117,8 +119,6 @@ void Kernel::ExecuteOneCpuCycle() {
     // 在可能引起阻塞或退出的指令之前，先把本周期记给实际执行指令的进程。
     pcb->AddServiceTick();
     const Instruction& ins = pcb->CurrentInstruction();
-    // [TODO - 成员A（组长）] 完善 13 条指令集（ISA）微内核分发与缺页异常处理与指令重执机制：
-    // 待接入：访存与缺页重试、设备请求、互斥锁、FORK 和 WAIT。
     switch (ins.op) {
         case OP_COMPUTE: {
             if (pcb->GetComputeLeft() < 0) {
@@ -127,6 +127,56 @@ void Kernel::ExecuteOneCpuCycle() {
             pcb->SetComputeLeft(pcb->GetComputeLeft() - 1);
             if (pcb->GetComputeLeft() <= 0) {
                 pcb->AdvancePC();
+            }
+            break;
+        }
+        case OP_FORK: {
+            // ForkCurrent 用父进程当前的 PC + 1 初始化子进程。父进程必须在创建后再前进。
+            int child = proc_mgr_->ForkCurrent(current_tick_);
+            if (child < 0) std::cerr << "[WARN] FORK failed: pid=" << pid << std::endl;
+            pcb->AdvancePC();
+            break;
+        }
+        case OP_WAIT: {
+            // 有子进程尚未退出时，WaitCurrent 会阻塞父进程。
+            // 子进程退出时已经完成回收并唤醒父进程，无需重复 WAIT。
+            pcb->AdvancePC();
+            proc_mgr_->WaitCurrent();
+            break;
+        }
+        case OP_LOAD:
+        case OP_STORE: {
+            // 例如页大小为 4096 时，地址 4200 属于第 1 页。页号由内存模块计算。
+            bool write = ins.op == OP_STORE;
+            int page = 0;
+            if (mem_mgr_->TryAccess(pid, ins.arg1, write, page)) {
+                // 本周期已经执行了指令。硬件返回 5 个周期时，只需再停顿 4 个周期。
+                int cycles = mem_mgr_->GetLastAccessCycles();
+                if (cycles > 1) mem_stall_cycles_ += cycles - 1;
+                pcb->AdvancePC();
+            } else {
+                // 缺页时保持 PC。RequestSwapIn 会阻塞当前进程，完成后走 OnSwapInComplete。
+                disk_mgr_->RequestSwapIn(pid, page, write);
+            }
+            break;
+        }
+        case OP_DEV_REQ:
+        case OP_LOCK:
+        case OP_UNLOCK: {
+            // 设备请求和锁申请进入等待队列后，由设备模块负责完成或移交。
+            // 返回 false 也可能表示正在排队。此时不能重复申请，更不能误报失败。
+            pcb->AdvancePC();
+            bool ok;
+            if (ins.op == OP_DEV_REQ) {
+                ok = dev_mgr_->RequestDevice(pid, ins.arg1, ins.arg2);
+            } else if (ins.op == OP_LOCK) {
+                ok = dev_mgr_->AcquireResource(pid, ins.arg1);
+            } else {
+                ok = dev_mgr_->ReleaseResource(pid, ins.arg1);
+            }
+            if (!ok && pcb->GetState() != STATE_BLOCKED_DEV) {
+                std::cerr << "[WARN] Device or lock request rejected: pid=" << pid
+                          << " id=" << ins.arg1 << std::endl;
             }
             break;
         }
@@ -168,7 +218,7 @@ void Kernel::ExecuteOneCpuCycle() {
         }
         default: {
             skipped_instructions_++;
-            // 初始框架默认跳过未实现指令以保证初始框架可运行，请替换为真实跨模块调用！
+            // 保留未知操作码计数，便于自检查出不受支持的指令。
             pcb->AdvancePC();
             break;
         }
@@ -182,9 +232,18 @@ void Kernel::ExecuteOneCpuCycle() {
 }
 
 void Kernel::CheckAndRecoverDeadlock() {
-    // [TODO - 成员A（组长）] 周期性死锁检测与自动恢复：
-    // 调用 dev_mgr_->DetectDeadlock(cycle)；若存在死锁环路，则递增 deadlocks_detected_，
-    // 选择环路中最大 PID 作为待终止进程调用 proc_mgr_->ForceAbortProcess(victim, current_tick_) 并递增 deadlocks_recovered_。
+    // 设备模块返回互相等待的进程编号。例如 3 等 4、4 等 3，环中最大编号为 4。
+    std::vector<int> cycle;
+    if (!dev_mgr_->DetectDeadlock(cycle) || cycle.empty()) return;
+    ++deadlocks_detected_;
+    if (!config_.enable_deadlock_recovery) return;
+
+    // 终止一个进程打破环路。退出回调统一释放资源，避免这里重复解锁。
+    int victim = *std::max_element(cycle.begin(), cycle.end());
+    if (proc_mgr_->ForceAbortProcess(victim, current_tick_)) {
+        ++deadlocks_recovered_;
+        if (verbose_) std::cout << "[DEADLOCK] Aborted PID=" << victim << std::endl;
+    }
 }
 
 void Kernel::CheckDeadlockNow() {
