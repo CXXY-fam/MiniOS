@@ -3,6 +3,33 @@
 #include <iostream>
 #include <iomanip>
 
+#ifndef MINIOS_Q_RR
+#define MINIOS_Q_RR 2
+#endif
+#ifndef MINIOS_Q0
+#define MINIOS_Q0 2
+#endif
+#ifndef MINIOS_Q1
+#define MINIOS_Q1 4
+#endif
+#ifndef MINIOS_Q2
+#define MINIOS_Q2 8
+#endif
+#ifndef MINIOS_AGE_THRESHOLD_OVERRIDE
+#define MINIOS_AGE_THRESHOLD_OVERRIDE 50
+#endif
+// 默认开启自适应 io_boost：仅当就绪队列长度 <= 1（系统不拥塞）时提升到 level 0；
+// -DMINIOS_IO_BOOST_LVL=-1 可完全关闭用于消融实验
+#ifndef MINIOS_IO_BOOST_LVL
+#define MINIOS_IO_BOOST_LVL 0
+#endif
+#ifndef MINIOS_IO_BOOST_HINT_MAX
+#define MINIOS_IO_BOOST_HINT_MAX 2
+#endif
+#ifndef MINIOS_IO_BOOST_MAX_READY
+#define MINIOS_IO_BOOST_MAX_READY 1
+#endif
+
 namespace minios {
 
 ProcessManager::ProcessManager(SchedPolicy policy, IKernelCallbacks* callbacks)
@@ -27,10 +54,10 @@ ProcessManager::~ProcessManager() {
 }
 
 int ProcessManager::GetQuantumForLevel(int level) const {
-    if (policy_ == POLICY_RR) return 2;
-    if (level == 0) return 2;
-    if (level == 1) return 4;
-    return 8;
+    if (policy_ == POLICY_RR) return MINIOS_Q_RR;
+    if (level == 0) return MINIOS_Q0;
+    if (level == 1) return MINIOS_Q1;
+    return MINIOS_Q2;
 }
 
 void ProcessManager::EnqueueReady(int pid, int level) {
@@ -239,7 +266,7 @@ void ProcessManager::ApplyAging(int current_tick) {
              it != ready_queues_[lvl].end(); ++it) {
             PCB* p = GetPCB(*it);
             if (!p || p->GetState() != STATE_READY) continue;
-            if (current_tick - p->GetLastReadyTick() >= AGE_THRESHOLD) {
+            if (current_tick - p->GetLastReadyTick() >= MINIOS_AGE_THRESHOLD_OVERRIDE) {
                 promote.push_back(*it);
             }
         }
@@ -291,9 +318,17 @@ void ProcessManager::WakeupProcess(int pid, bool io_boost) {
     if (pid == running_pid_ && pcb->GetState() == STATE_RUNNING) return;
     int target_lvl = pcb->GetPriorityLevel();
     // MLFQ 下 I/O 唤醒给予优先级提升（提升至最高级 level 0），减少交互与 I/O 密集型任务等待
-    if (policy_ == POLICY_MLFQ && io_boost) {
-        target_lvl = 0;
+#if MINIOS_IO_BOOST_LVL >= 0
+    int ready_count = 0;
+    for (int lv = 0; lv < NUM_MLFQ_LEVELS; ++lv) {
+        ready_count += static_cast<int>(ready_queues_[lv].size());
     }
+    if (policy_ == POLICY_MLFQ && io_boost &&
+        pcb->GetPriorityHint() <= MINIOS_IO_BOOST_HINT_MAX &&
+        ready_count <= MINIOS_IO_BOOST_MAX_READY) {
+        target_lvl = MINIOS_IO_BOOST_LVL;
+    }
+#endif
     if (callbacks_) pcb->SetLastReadyTick(callbacks_->GetCurrentTick());
     EnqueueReady(pid, target_lvl);
     if (running_pid_ == 1) {
