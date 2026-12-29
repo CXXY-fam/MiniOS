@@ -118,7 +118,7 @@ void Kernel::ExecuteOneCpuCycle() {
     pcb->AddServiceTick();
     const Instruction& ins = pcb->CurrentInstruction();
     // [TODO - 成员A（组长）] 完善 13 条指令集（ISA）微内核分发与缺页异常处理与指令重执机制：
-    // 待接入：访存与缺页重试、设备请求、互斥锁、FORK 和 WAIT。
+    // 待接入：访存与缺页重试。
     switch (ins.op) {
         case OP_COMPUTE: {
             if (pcb->GetComputeLeft() < 0) {
@@ -161,6 +161,48 @@ void Kernel::ExecuteOneCpuCycle() {
             pcb->AdvancePC();
             break;
         }
+        case OP_FORK: {
+            // ForkCurrent uses the parent's current PC to derive child PC+1; advance parent afterwards.
+            int child_pid = proc_mgr_->ForkCurrent(current_tick_);
+            pcb->AdvancePC();
+            if (child_pid <= 1) {
+                std::cerr << "[WARN] FORK failed: pid=" << pid << std::endl;
+            }
+            break;
+        }
+        case OP_WAIT: {
+            // If no child has exited, WaitCurrent blocks and leaves PC on WAIT so it retries after wakeup.
+            if (proc_mgr_->WaitCurrent()) {
+                pcb->AdvancePC();
+            }
+            break;
+        }
+        case OP_DEV_REQ: {
+            // 请求被接受后先推进 PC；阻塞进程被唤醒时从下一条指令继续，避免重复提交。
+            pcb->AdvancePC();
+            bool completed_now = dev_mgr_->RequestDevice(pid, ins.arg1, ins.arg2);
+            if (!completed_now && proc_mgr_->GetRunningPid() == pid) {
+                std::cerr << "[WARN] Invalid device: " << ins.arg1 << std::endl;
+            }
+            break;
+        }
+        case OP_LOCK: {
+            // 空闲锁立即持有；被占用则转入等待队列并阻塞，唤醒后执行下一条指令。
+            pcb->AdvancePC();
+            bool acquired = dev_mgr_->AcquireResource(pid, ins.arg1);
+            if (!acquired && proc_mgr_->GetRunningPid() == pid) {
+                std::cerr << "[WARN] Invalid lock: " << ins.arg1 << std::endl;
+            }
+            break;
+        }
+        case OP_UNLOCK: {
+            pcb->AdvancePC();
+            if (!dev_mgr_->ReleaseResource(pid, ins.arg1)) {
+                std::cerr << "[WARN] UNLOCK failed: pid=" << pid
+                          << " lock=" << ins.arg1 << std::endl;
+            }
+            break;
+        }
         case OP_EXIT: {
             pcb->AdvancePC();
             proc_mgr_->ExitCurrent(current_tick_);
@@ -182,9 +224,20 @@ void Kernel::ExecuteOneCpuCycle() {
 }
 
 void Kernel::CheckAndRecoverDeadlock() {
-    // [TODO - 成员A（组长）] 周期性死锁检测与自动恢复：
-    // 调用 dev_mgr_->DetectDeadlock(cycle)；若存在死锁环路，则递增 deadlocks_detected_，
-    // 选择环路中最大 PID 作为待终止进程调用 proc_mgr_->ForceAbortProcess(victim, current_tick_) 并递增 deadlocks_recovered_。
+    if (!config_.enable_deadlock_recovery) return;
+
+    std::vector<int> cycle;
+    while (dev_mgr_->DetectDeadlock(cycle)) {
+        deadlocks_detected_++;
+        int victim = -1;
+        for (size_t i = 0; i < cycle.size(); ++i) {
+            if (cycle[i] > victim) victim = cycle[i];
+        }
+        if (victim <= 1 || !proc_mgr_->ForceAbortProcess(victim, current_tick_)) {
+            break;
+        }
+        deadlocks_recovered_++;
+    }
 }
 
 void Kernel::CheckDeadlockNow() {

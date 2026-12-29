@@ -21,9 +21,10 @@
 ## Day 2 上午
 
 - 组长已接入 DISK_R、DISK_W，补充 SSTF、扫描顺序、取消活动请求后的队列接续和 CPU 计时修正。当前实现 6/13 条指令。两套编译器通过独立测试，见 [E02](EXPERIMENTS.md)。W3 跳过 4 条设备请求，基础 0/60。代码尚未提交。
+- D（#8）已实现 `dev/DeviceManager.cpp` 的独占/假脱机设备、8 把互斥锁、WFG 三色 DFS 死锁检测与 `ReleaseAllForProcess` 全量回收；已接入 `DEV_REQ`、`LOCK`、`UNLOCK`，并补接 `FORK/WAIT` 与死锁恢复入口。新增 `tests/device_manager.cpp` 和 `tests/device_locks.wk`，单元测试、W1、W3 均通过；`tools/accept.bat` 从 0/60 提升到 40/60，W1/W3 各得 20 分，泄漏均为 0，见 [E03](EXPERIMENTS.md)。#23 文档中的学号文本已脱敏。
 - 上午日志已生成。没有代交教学平台或修改 GitHub 任务状态。
 
 ## 下一步
 
 1. 核对教学平台附件及全员工作日志。GitHub #1、#2、#4 仍开放，#3 已关闭。保留原始日志供最终汇总。
-2. 下午核对 B/C/D 最新代码，接入 FORK、WAIT、LOAD、STORE、DEV_REQ、LOCK、UNLOCK，完成换入回调与死锁恢复。检查阻塞重试、资源清理与计时，复测 W1～W4。
+2. 下午继续接入 LOAD、STORE 与 `OnSwapInComplete`，补全 C 的 `MemoryManager`，复测 W1～W4，并核对 W4 仍跳过的 64 条访存指令。

@@ -28,38 +28,157 @@ DeviceManager::DeviceManager(IKernelCallbacks* callbacks) : callbacks_(callbacks
 
 DeviceManager::~DeviceManager() {}
 
+void DeviceManager::PromoteSpoolWaiters(DeviceControlBlock& device) {
+    if (device.type != DEV_SPOOLING || device.spool_capacity <= 0) return;
+    while (!device.wait_queue.empty() &&
+           static_cast<int>(device.spool_buffer.size()) < device.spool_capacity) {
+        DeviceJob job = device.wait_queue.front();
+        device.wait_queue.pop_front();
+        if (job.pid <= 1) continue;
+        device.spool_buffer.push_back(job);
+        if (callbacks_) callbacks_->OnProcessWakeup(job.pid, true);
+    }
+}
+
+void DeviceManager::StartNextJob(DeviceControlBlock& device) {
+    if (device.active_pid != -1) return;
+
+    if (device.type == DEV_SPOOLING) {
+        while (!device.spool_buffer.empty() && device.active_pid == -1) {
+            DeviceJob job = device.spool_buffer.front();
+            device.spool_buffer.pop_front();
+            if (job.pid <= 1) continue;
+            device.active_pid = job.pid;
+            device.remaining_ticks = job.duration;
+        }
+        if (device.active_pid == -1) {
+            while (!device.wait_queue.empty() && device.active_pid == -1) {
+                DeviceJob job = device.wait_queue.front();
+                device.wait_queue.pop_front();
+                if (job.pid <= 1) continue;
+                device.active_pid = job.pid;
+                device.remaining_ticks = job.duration;
+                if (callbacks_) callbacks_->OnProcessWakeup(job.pid, true);
+            }
+        }
+        PromoteSpoolWaiters(device);
+        return;
+    }
+
+    while (!device.wait_queue.empty() && device.active_pid == -1) {
+        DeviceJob job = device.wait_queue.front();
+        device.wait_queue.pop_front();
+        if (job.pid <= 1) continue;
+        device.active_pid = job.pid;
+        device.remaining_ticks = job.duration;
+    }
+}
+
 void DeviceManager::StepDevices() {
-    // [TODO - 成员D] 推进所有忙碌设备的硬件计时器（每 Tick 减 1）：
-    // 当 remaining_ticks <= 0 时：
-    // - 若为独占设备，唤醒刚完成任务的进程 callbacks_->OnProcessWakeup(done_pid, true)；
-    // - 依次从 spool_buffer 或 wait_queue 取出下一个作业继续执行（SPOOLing 作业提交时已异步返回，
-    //   若 wait_queue 中有因假脱机井满而阻塞的进程，空出槽位后将其移入 spool_buffer 并唤醒）。
+    for (size_t i = 0; i < devices_.size(); ++i) {
+        DeviceControlBlock& device = devices_[i];
+
+        // A job started by cleanup is allowed one full tick before timing begins.
+        if (device.active_pid == -1) {
+            StartNextJob(device);
+            continue;
+        }
+
+        if (device.remaining_ticks > 0) {
+            device.remaining_ticks--;
+        }
+        if (device.remaining_ticks > 0) continue;
+
+        int done_pid = device.active_pid;
+        DeviceType done_type = device.type;
+        device.active_pid = -1;
+        device.remaining_ticks = 0;
+
+        // Refill the active slot and any freed SPOOLing slot before waking a completed owner.
+        StartNextJob(device);
+        if (done_type == DEV_EXCLUSIVE && callbacks_ && done_pid > 1) {
+            callbacks_->OnProcessWakeup(done_pid, true);
+        }
+    }
 }
 
 bool DeviceManager::RequestDevice(int pid, int dev_id, int duration) {
-    // [TODO - 成员D] 实现 DEV_REQ 指令对应的设备申请：
-    // - 独占设备（DEV_EXCLUSIVE）：空闲则占用并阻塞进程等待完成；忙碌则加入 wait_queue 并阻塞。
-    // - 假脱机设备（DEV_SPOOLING）：若设备空闲直接启动并立即返回 true（不阻塞）；
-    //   若忙碌且 spool_buffer 未满则加入假脱机缓冲区并立即返回 true；若井满则入 wait_queue 并阻塞返回 false。
-    (void)pid;
-    (void)dev_id;
-    (void)duration;
-    return true;
+    if (pid <= 1 || dev_id < 0 || dev_id >= static_cast<int>(devices_.size())) {
+        return false;
+    }
+
+    DeviceControlBlock& device = devices_[dev_id];
+    const int ticks = (duration < 1) ? 1 : duration;
+
+    // Normalize any queued work left by an earlier cancellation before deciding the new path.
+    if (device.active_pid == -1) {
+        StartNextJob(device);
+    }
+
+    if (device.type == DEV_SPOOLING) {
+        if (device.active_pid == -1) {
+            device.active_pid = pid;
+            device.remaining_ticks = ticks;
+            return true;
+        }
+        if (device.spool_capacity > 0 &&
+            static_cast<int>(device.spool_buffer.size()) < device.spool_capacity) {
+            device.spool_buffer.push_back(DeviceJob(pid, ticks));
+            return true;
+        }
+        device.wait_queue.push_back(DeviceJob(pid, ticks));
+        if (callbacks_) callbacks_->OnProcessBlocked(pid, STATE_BLOCKED_DEV);
+        return false;
+    }
+
+    // Exclusive devices always block the caller until the active job completes.
+    if (device.active_pid == -1) {
+        device.active_pid = pid;
+        device.remaining_ticks = ticks;
+    } else {
+        device.wait_queue.push_back(DeviceJob(pid, ticks));
+    }
+    if (callbacks_) callbacks_->OnProcessBlocked(pid, STATE_BLOCKED_DEV);
+    return false;
 }
 
 bool DeviceManager::AcquireResource(int pid, int res_id) {
-    // [TODO - 成员D] 实现互斥锁申请（LOCK）：
-    // 若锁空闲或已由本进程持有，则占有并返回 true；否则加入 wait_queue、通知阻塞并返回 false。
-    (void)pid;
-    (void)res_id;
-    return true;
+    if (pid <= 1 || res_id < 0 || res_id >= static_cast<int>(resources_.size())) {
+        return false;
+    }
+
+    ResourceLock& resource = resources_[res_id];
+    if (resource.holder_pid == -1 || resource.holder_pid == pid) {
+        resource.holder_pid = pid;
+        return true;
+    }
+
+    if (std::find(resource.wait_queue.begin(), resource.wait_queue.end(), pid) ==
+        resource.wait_queue.end()) {
+        resource.wait_queue.push_back(pid);
+        if (callbacks_) callbacks_->OnProcessBlocked(pid, STATE_BLOCKED_DEV);
+    }
+    return false;
 }
 
 bool DeviceManager::ReleaseResource(int pid, int res_id) {
-    // [TODO - 成员D] 实现互斥锁释放（UNLOCK）：
-    // 校验持有者，若 wait_queue 非空则将锁移交队首进程并调用 callbacks_->OnProcessWakeup(next_pid, true)。
-    (void)pid;
-    (void)res_id;
+    if (pid <= 1 || res_id < 0 || res_id >= static_cast<int>(resources_.size())) {
+        return false;
+    }
+
+    ResourceLock& resource = resources_[res_id];
+    if (resource.holder_pid != pid) return false;
+
+    resource.wait_queue.remove(pid);
+    resource.holder_pid = -1;
+    while (!resource.wait_queue.empty()) {
+        int next_pid = resource.wait_queue.front();
+        resource.wait_queue.pop_front();
+        if (next_pid <= 1 || next_pid == pid) continue;
+        resource.holder_pid = next_pid;
+        if (callbacks_) callbacks_->OnProcessWakeup(next_pid, true);
+        break;
+    }
     return true;
 }
 
@@ -68,22 +187,112 @@ bool DeviceManager::DfsDetectCycle(int node,
                                    std::map<int, int>& color,
                                    std::vector<int>& path,
                                    std::vector<int>& cycle_out) const {
-    (void)node; (void)adj; (void)color; (void)path; (void)cycle_out;
+    std::map<int, int>::iterator color_it = color.find(node);
+    int state = (color_it == color.end()) ? 0 : color_it->second;
+
+    if (state == 1) {
+        std::vector<int>::iterator cycle_start = std::find(path.begin(), path.end(), node);
+        if (cycle_start != path.end()) {
+            cycle_out.assign(cycle_start, path.end());
+        } else {
+            cycle_out.push_back(node);
+        }
+        return true;
+    }
+    if (state == 2) return false;
+
+    color[node] = 1;
+    path.push_back(node);
+
+    std::map<int, std::vector<int> >::const_iterator adjacent = adj.find(node);
+    if (adjacent != adj.end()) {
+        for (size_t i = 0; i < adjacent->second.size(); ++i) {
+            int next = adjacent->second[i];
+            if (DfsDetectCycle(next, adj, color, path, cycle_out)) return true;
+        }
+    }
+
+    path.pop_back();
+    color[node] = 2;
     return false;
 }
 
 bool DeviceManager::DetectDeadlock(std::vector<int>& cycle_out) const {
-    // [TODO - 成员D] 基于资源等待图（Wait-For Graph, WFG）实现三色 DFS 死锁环路检测：
-    // 若进程 A 在某资源锁的 wait_queue 中，且该锁当前持有者为进程 B，则构建有向边 A -> B；
-    // 检测到环路时将环上 PID 序列写入 cycle_out 并返回 true。
     cycle_out.clear();
+
+    // Edge waiter -> holder means the waiter depends on the current lock owner.
+    std::map<int, std::vector<int> > adj;
+    for (size_t i = 0; i < resources_.size(); ++i) {
+        const ResourceLock& resource = resources_[i];
+        if (resource.holder_pid <= 1) continue;
+        std::list<int>::const_iterator waiter = resource.wait_queue.begin();
+        for (; waiter != resource.wait_queue.end(); ++waiter) {
+            int waiting_pid = *waiter;
+            if (waiting_pid <= 1 || waiting_pid == resource.holder_pid) continue;
+            std::vector<int>& edges = adj[waiting_pid];
+            if (std::find(edges.begin(), edges.end(), resource.holder_pid) == edges.end()) {
+                edges.push_back(resource.holder_pid);
+            }
+            if (adj.find(resource.holder_pid) == adj.end()) {
+                adj[resource.holder_pid] = std::vector<int>();
+            }
+        }
+    }
+
+    std::map<int, int> color;
+    for (std::map<int, std::vector<int> >::const_iterator it = adj.begin();
+         it != adj.end(); ++it) {
+        color[it->first] = 0;
+    }
+
+    for (std::map<int, std::vector<int> >::const_iterator it = adj.begin();
+         it != adj.end(); ++it) {
+        if (color[it->first] != 0) continue;
+        std::vector<int> path;
+        if (DfsDetectCycle(it->first, adj, color, path, cycle_out)) {
+            return true;
+        }
+    }
     return false;
 }
 
 void DeviceManager::ReleaseAllForProcess(int pid) {
-    // [TODO - 成员D] 进程终止/强杀时回收其占用的全部互斥锁与设备等待队列项，
-    // 并将释放出的锁唤醒并移交给下一个等待进程。
-    (void)pid;
+    if (pid <= 1) return;
+
+    for (size_t i = 0; i < devices_.size(); ++i) {
+        DeviceControlBlock& device = devices_[i];
+        device.spool_buffer.remove_if(
+            [pid](const DeviceJob& job) { return job.pid == pid; });
+        device.wait_queue.remove_if(
+            [pid](const DeviceJob& job) { return job.pid == pid; });
+
+        if (device.active_pid == pid) {
+            device.active_pid = -1;
+            device.remaining_ticks = 0;
+        }
+
+        if (device.active_pid == -1) {
+            StartNextJob(device);
+        } else if (device.type == DEV_SPOOLING) {
+            PromoteSpoolWaiters(device);
+        }
+    }
+
+    for (size_t i = 0; i < resources_.size(); ++i) {
+        ResourceLock& resource = resources_[i];
+        resource.wait_queue.remove(pid);
+        if (resource.holder_pid != pid) continue;
+
+        resource.holder_pid = -1;
+        while (!resource.wait_queue.empty()) {
+            int next_pid = resource.wait_queue.front();
+            resource.wait_queue.pop_front();
+            if (next_pid <= 1 || next_pid == pid) continue;
+            resource.holder_pid = next_pid;
+            if (callbacks_) callbacks_->OnProcessWakeup(next_pid, true);
+            break;
+        }
+    }
 }
 
 

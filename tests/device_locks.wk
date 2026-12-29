@@ -1,0 +1,22 @@
+# Self-contained device/lock integration workload (does not require FORK/WAIT or memory access).
+CONFIG 16384 4096 2 0 0 0
+
+PROC deadA 0 0
+  LOCK 0
+  COMPUTE 5
+  LOCK 1
+  COMPUTE 1
+  UNLOCK 1
+  UNLOCK 0
+  EXIT
+ENDPROC
+
+PROC deadB 0 0
+  LOCK 1
+  COMPUTE 5
+  LOCK 0
+  COMPUTE 1
+  UNLOCK 0
+  UNLOCK 1
+  EXIT
+ENDPROC

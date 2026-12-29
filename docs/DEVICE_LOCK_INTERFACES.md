@@ -1,6 +1,6 @@
 # 设备、互斥锁与死锁接口梳理（成员 D · Day 1）
 
-依据 `dev/DeviceManager.h`、`dev/DeviceManager.cpp`、`kernel/Kernel.cpp`、`proc/ProcessManager.cpp` 与 `common/Types.h` 整理。Day 1 只明确接口和协作契约，第二天在 `dev/DeviceManager.cpp` 实现，不改动其他成员负责的算法。
+依据 `dev/DeviceManager.h`、`dev/DeviceManager.cpp`、`kernel/Kernel.cpp`、`proc/ProcessManager.cpp` 与 `common/Types.h` 整理。Day 1 明确接口和协作契约；Day 2 已按本文完成 `DeviceManager` 实现并接入内核，验证结果见 [EXPERIMENTS.md](../EXPERIMENTS.md) 的 E03。
 
 ## 1. 核心对象与状态
 
@@ -25,7 +25,7 @@
 | 接口 | 调用者与时机 | 输入 | 预期返回值与副作用 |
 |---|---|---|---|
 | `StepDevices()` | `Kernel::StepTick` 每个物理周期开头 | 无 | 推进所有 `active_pid != -1` 设备的 `remaining_ticks`。到期后完成当前作业，按设备类型唤醒或继续出队下一个作业；假脱机设备释放槽位后从 `wait_queue` 补入 `spool_buffer` 并唤醒等待者。 |
-| `RequestDevice(pid, dev_id, duration)` | `Kernel::ExecuteOneCpuCycle` 执行 `OP_DEV_REQ` | PID、设备号、服务周期 | 校验设备号；独占设备为空闲则启动，否则进入 `wait_queue`，两种路径都调用 `OnProcessBlocked(pid, STATE_BLOCKED_DEV)`。假脱机设备空闲直接启动、缓冲区未满则入 `spool_buffer`，均不阻塞并返回 `true`；缓冲区满则入 `wait_queue`、阻塞并返回 `false`。 |
+| `RequestDevice(pid, dev_id, duration)` | `Kernel::ExecuteOneCpuCycle` 执行 `OP_DEV_REQ` | PID、设备号、服务周期 | 校验设备号；独占设备为空闲则启动，否则进入 `wait_queue`，两种路径都调用 `OnProcessBlocked(pid, STATE_BLOCKED_DEV)` 并返回 `false`。假脱机设备空闲直接启动、缓冲区未满则入 `spool_buffer`，均不阻塞并返回 `true`；缓冲区满则入 `wait_queue`、阻塞并返回 `false`。 |
 | `AcquireResource(pid, res_id)` | `Kernel::ExecuteOneCpuCycle` 执行 `OP_LOCK` | PID、`0～7` 的锁号 | 锁空闲或已由本 PID 持有时直接成功并返回 `true`；被其他 PID 持有时去重加入 `wait_queue`、调用 `OnProcessBlocked` 并返回 `false`。 |
 | `ReleaseResource(pid, res_id)` | `Kernel::ExecuteOneCpuCycle` 执行 `OP_UNLOCK` | PID、锁号 | 只有持有者可释放。若等待队列非空，将锁直接移交给队首 PID 并调用 `OnProcessWakeup(next_pid, true)`；否则将 `holder_pid` 置为 -1。非法锁号或非持有者返回 `false`。 |
 | `DetectDeadlock(cycle_out)` | `Kernel::CheckAndRecoverDeadlock`、交互命令 `check_dl` | 输出参数 `cycle_out` | 构建等待图并三色 DFS；无环时清空 `cycle_out` 并返回 `false`，有环时写入环上 PID 序列并返回 `true`。只检测，不修改队列或进程状态。 |
@@ -96,20 +96,20 @@ Kernel::StepTick
 
 ### 7.1 阻塞指令的程序计数器（PC）
 
-`OP_DEV_REQ`、`OP_LOCK`、`OP_UNLOCK` 是“提交型”指令：一旦请求被接受（包括进入等待队列而阻塞），进程被唤醒后应从**下一条指令**继续，而不是重复执行原指令。`RequestDevice` 的返回值不能单独作为推进 PC 的唯一依据：现有注释只明确假脱机成功返回 `true`、满队列阻塞返回 `false`，独占设备分支的返回值口径尚未明确，而它同样会在请求被接受后阻塞。
+`OP_DEV_REQ`、`OP_LOCK`、`OP_UNLOCK` 是“提交型”指令：一旦请求被接受（包括进入等待队列而阻塞），进程被唤醒后应从**下一条指令**继续，而不是重复执行原指令。`RequestDevice` 的返回值不能单独作为推进 PC 的唯一依据：假脱机成功返回 `true`、满队列阻塞返回 `false`，独占设备分支同样阻塞并返回 `false`；因此有效请求即使阻塞也已由内核推进 PC。
 
-建议 `Kernel::ExecuteOneCpuCycle` 采用如下顺序：
+当前 `Kernel::ExecuteOneCpuCycle` 已按如下顺序接入：
 
 1. 调用 `RequestDevice` / `AcquireResource` / `ReleaseResource`；
 2. 若请求有效或被接受，立即 `pcb->AdvancePC()`（即使 PCB 已被转为 `STATE_BLOCKED_DEV`）；
 3. 非法设备号、越界锁号或非持有者释放只记录告警并推进 PC，避免进程反复执行同一条无效指令；
 4. 只有 `LOAD/STORE` 缺页换入需要保持 PC 并重执原指令，这不是 D 模块的语义。
 
-该条需要与 A 在 `Kernel.cpp` 的 `#5` 联调、与 B 的 `WakeupProcess` 契约保持一致。
+该契约已在 W1、W3 与 `tests/device_locks.wk` 上完成联调。
 
 ### 7.2 阻塞后的时间片计费
 
-当前 `Kernel::ExecuteOneCpuCycle` 在 `OnProcessBlocked` 可能已经触发 `ProcessManager::DispatchNext()` 后，于函数末尾仍无条件调用 `proc_mgr_->OnClockTick(current_tick_)`。这会把本周期的时间片消耗记到**新调度出的进程**上，并可能让阻塞进程提前跳过一个时间片。建议在阻塞或切换发生后跳过该次 `OnClockTick`，或者只对入口处记录的 `pid` 在其仍为当前运行进程时计费；该问题需要在 A/B 的实现中统一处理。
+`Kernel::ExecuteOneCpuCycle` 现先记录入口 PID：若阻塞/退出触发 `DispatchNext` 后当前 PID 已变化，只对旧 PCB 调用 `ConsumeCpuTick()`，不再对新调度进程调用 `OnClockTick`；若 PID 未变化才正常调用 `OnClockTick`。W1/W3 联调中未再出现时间片误扣。
 
 ## 8. Day 1 本地验证记录
 
@@ -129,9 +129,9 @@ Kernel::StepTick
 
 ## 9. Day 2 实现检查单
 
-- [ ] 明确独占 `RequestDevice` 的返回值口径，并覆盖 `RequestDevice` / `AcquireResource` / `ReleaseResource` 的边界输入。
-- [ ] 独占设备 FIFO 等待、假脱机容量 3、缓冲区补位和一次性唤醒。
-- [ ] 8 把锁的持有、重复申请、释放移交和非法释放。
-- [ ] 三色 DFS 的环路径、无环图、重复等待者和最大 PID victim 选择。
-- [ ] `ReleaseAllForProcess` 对活动设备、两类队列、持锁与等锁的全量回收。
-- [ ] 与 A/B 确认 PC 推进和 `OnClockTick` 计费顺序，再接入 W1～W3 联调。
+- [x] 明确独占 `RequestDevice` 的返回值口径，并覆盖 `RequestDevice` / `AcquireResource` / `ReleaseResource` 的边界输入。
+- [x] 独占设备 FIFO 等待、假脱机容量 3、缓冲区补位和一次性唤醒。
+- [x] 8 把锁的持有、重复申请、释放移交和非法释放。
+- [x] 三色 DFS 的环路径、无环图、重复等待者和最大 PID victim 选择。
+- [x] `ReleaseAllForProcess` 对活动设备、两类队列、持锁与等锁的全量回收。
+- [x] 与 A/B 确认 PC 推进和 `OnClockTick` 计费顺序，再接入 W1～W3 联调。

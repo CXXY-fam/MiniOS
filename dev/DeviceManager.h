@@ -63,6 +63,9 @@ private:
     std::vector<DeviceControlBlock> devices_;
     std::vector<ResourceLock> resources_;
 
+    void StartNextJob(DeviceControlBlock& device);
+    void PromoteSpoolWaiters(DeviceControlBlock& device);
+
     bool DfsDetectCycle(int node,
                         const std::map<int, std::vector<int> >& adj,
                         std::map<int, int>& color,

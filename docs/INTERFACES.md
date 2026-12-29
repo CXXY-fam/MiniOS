@@ -14,23 +14,24 @@
 |OnProcessTerminated(pid)|清理页框、锁、设备请求与磁盘块|
 |OnHardwareIrqCycles(cycles)|中断服务周期只计一次|
 
-例如 LOAD 缺页时，程序计数器 PC 保持在当前指令。换入完成、唤醒并再次调度后重试，命中才前进。以上为目标行为，初始框架仍有 TODO。
+例如 LOAD 缺页时，程序计数器 PC 保持在当前指令。换入完成、唤醒并再次调度后重试，命中才前进。以上为目标行为，LOAD/STORE 的目标流程见下节。
+
 ## Day 1 · 从一个时钟周期看 13 条指令
 
-在 kernel/Kernel.cpp 的 StepTick 中，先接收新进程，再推进磁盘和设备。随后 CPU 只消耗一种周期。中断优先，其次是访存停顿，再次是执行指令，无进程可运行时记为空闲。满足检测条件时调用 CheckAndRecoverDeadlock，最后通知硬件并将时钟加一。死锁恢复函数仍待实现。
+在 kernel/Kernel.cpp 的 StepTick 中，先接收新进程，再推进磁盘和设备。随后 CPU 只消耗一种周期。中断优先，其次是访存停顿，再次是执行指令，无进程可运行时记为空闲。满足检测条件时调用 CheckAndRecoverDeadlock，最后通知硬件并将时钟加一。死锁恢复现已接入设备锁等待图检测和最大 PID 强杀。
 
 WorkloadLoader 将负载文本拆成操作码和参数。ExecuteOneCpuCycle 从当前进程的 PCB（保存进程状态的控制块）取出指令。PC 是下一条待执行指令的位置。
 
 |指令|模块和调用关系|当前状态|
 |---|---|---|
 |COMPUTE|PCB 的剩余计算周期递减，用完才 AdvancePC|框架已有|
-|LOAD、STORE|C 的 TryAccess，缺页时由 E 的 RequestSwapIn 提交，A 在 OnSwapInComplete 中完成映射和唤醒|待接入|
-|DISK_R、DISK_W|E 的 RequestDiskIO 提交后阻塞，StepDisks 完成后回调 OnProcessWakeup|待接入|
-|BLK_ALLOC、BLK_FREE|E 的 AllocateBlocks、FreeBlock 同步修改磁盘块归属，PC 前进一次|本次接入|
-|DEV_REQ|D 的 RequestDevice 区分假脱机和独占设备|待接入|
-|LOCK、UNLOCK|D 的 AcquireResource、ReleaseResource 管理互斥与排队|待接入|
-|FORK、WAIT|B 的 ForkCurrent、WaitCurrent 管理父子进程|待接入|
-|EXIT|B 的 ExitCurrent 通知 OnProcessTerminated，释放内存、设备和磁盘资源|已有入口，完整退出逻辑待 B 补全|
+|LOAD、STORE|C 的 TryAccess，缺页时由 E 的 RequestSwapIn 提交，A 在 OnSwapInComplete 中完成映射和唤醒|待接入（C 模块）|
+|DISK_R、DISK_W|E 的 RequestDiskIO 提交后阻塞，StepDisks 完成后回调 OnProcessWakeup|已接入（#25）|
+|BLK_ALLOC、BLK_FREE|E 的 AllocateBlocks、FreeBlock 同步修改磁盘块归属，PC 前进一次|已接入（#21）|
+|DEV_REQ|D 的 RequestDevice 区分假脱机和独占设备|已接入（#8）|
+|LOCK、UNLOCK|D 的 AcquireResource、ReleaseResource 管理互斥与排队|已接入（#8）|
+|FORK、WAIT|B 的 ForkCurrent、WaitCurrent 管理父子进程|已接入最小内核分发|
+|EXIT|B 的 ExitCurrent 通知 OnProcessTerminated，释放内存、设备和磁盘资源|已接入；B 负责完善退出语义|
 
 ### C 的 W2 缺页流程
 
