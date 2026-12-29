@@ -15,7 +15,8 @@ MemoryManager::MemoryManager(unsigned int ram_bytes, unsigned int page_size, Pag
       total_accesses_(0),
       page_faults_(0),
       swap_outs_(0),
-      swap_ins_(0) {
+      swap_ins_(0),
+      last_access_cycles_(0) {
     if (num_frames_ == 0) num_frames_ = 1;
     frames_.resize(num_frames_);
 }
@@ -30,18 +31,34 @@ int MemoryManager::FindFreeFrame() const {
 }
 
 int MemoryManager::SelectVictimLRU() const {
-    // [TODO - 成员C] 实现 LRU 页面置换被淘汰页框选择：
-    // 在所有未 pinned 的物理页框中，选择 last_access_seq 最小的页框号返回。
-    return 0;
+    int victim = -1;
+    for (unsigned int i = 0; i < num_frames_; ++i) {
+        const FrameEntry& f = frames_[i];
+        if (f.pinned || f.IsFree()) continue;
+        if (victim < 0 || f.last_access_seq < frames_[victim].last_access_seq)
+            victim = static_cast<int>(i);
+    }
+    return victim;
 }
 
 int MemoryManager::SelectVictimClock() {
-    // [TODO - 成员C] 实现改进型 CLOCK（二次机会+脏页优先保留）页面置换算法：
-    // 扫描优先级：(R=0, M=0) -> (R=0, M=1) 同时清除途经帧的 R 位，多轮循环确保必能选出被淘汰页框。
-    // 提示：相比普通 FIFO/随机置换，改进型 CLOCK 或 LRU 可显著降低 W4 缺页率与脏页换出次数。
-    int victim = static_cast<int>(clock_hand_);
-    clock_hand_ = (clock_hand_ + 1) % num_frames_;
-    return victim;
+    // 每轮先找未访问的干净页，再找未访问的脏页。第二遍给访问过的页一次机会。
+    // 两轮后所有可淘汰页都已检查；全部被固定时返回 -1，避免死循环。
+    for (int pass = 0; pass < 4; ++pass) {
+        const bool dirty_pass = (pass % 2 != 0);
+        for (unsigned int i = 0; i < num_frames_; ++i) {
+            const unsigned int index = clock_hand_;
+            clock_hand_ = (clock_hand_ + 1) % num_frames_;
+            FrameEntry& f = frames_[index];
+            if (f.pinned || f.IsFree()) continue;
+            if (!f.referenced && f.dirty == dirty_pass) return static_cast<int>(index);
+            if (dirty_pass && f.referenced) {
+                f.referenced = false;
+                page_tables_[f.pid][f.page_no].referenced = false;
+            }
+        }
+    }
+    return -1;
 }
 
 void MemoryManager::EvictFrame(int frame_id) {
@@ -50,10 +67,12 @@ void MemoryManager::EvictFrame(int frame_id) {
     if (f.pid > 0) {
         PageTableEntry& pte = page_tables_[f.pid][f.page_no];
         if (f.dirty || pte.dirty) {
+            // 模拟器用交换区标记和计数表示写回，不额外阻塞被淘汰页的进程。
             swap_outs_++;
             pte.in_swap = true;
             pte.dirty = false;
         }
+        pte.referenced = false;
         pte.valid = false;
         pte.frame_id = -1;
     }
@@ -61,35 +80,57 @@ void MemoryManager::EvictFrame(int frame_id) {
 }
 
 bool MemoryManager::TryAccess(int pid, unsigned int vaddr, bool is_write, int& out_page_no) {
-    // [TODO - 成员C] 实现第一阶段 MMU 地址翻译（请求分页）：
-    // 1. 计算页号 out_page_no = static_cast<int>(vaddr / page_size_)，递增 total_accesses_ 与 access_seq_。
-    // 2. 查询 page_tables_[pid][out_page_no]：
-    //    - 若 valid == true：命中！更新 pte 及对应物理页框的 referenced/dirty/last_access_seq，返回 true。
-    //    - 若 valid == false：缺页！递增 page_faults_ 并返回 false（由 Kernel 发起磁盘异步换入）。
-    (void)pid;
-    (void)is_write;
     out_page_no = static_cast<int>(vaddr / page_size_);
-    total_accesses_++;
+    ++total_accesses_;
+    ++access_seq_;
+    last_access_cycles_ = 0;
+    PageTableEntry& pte = page_tables_[pid][out_page_no];
+    if (!pte.valid) {
+        ++page_faults_;
+        return false;
+    }
+
+    FrameEntry& frame = frames_[pte.frame_id];
+    frame.referenced = pte.referenced = true;
+    frame.dirty = pte.dirty = pte.dirty || is_write;
+    frame.last_access_seq = pte.last_access_seq = access_seq_;
+    if (HwHal::IsReady() && HwHal::Get().mmu_access) {
+        last_access_cycles_ = HwHal::Get().mmu_access(pid, out_page_no, pte.frame_id, is_write);
+    }
     return true;
 }
 
 void MemoryManager::CompleteSwapIn(int pid, int page_no, bool is_write) {
-    // [TODO - 成员C] 实现第二阶段缺页换入完成回调处理：
-    // 1. 递增 swap_ins_（若该页此前已被换出至交换区，则递增换入计数）。
-    // 2. 优先调用 FindFreeFrame()；若无空闲帧，依据 policy_ 调用 SelectVictimLRU() 或 SelectVictimClock()
-    //    并执行 EvictFrame(victim)。
-    // 3. 建立物理页框与页表项映射（valid=true, frame_id, referenced=true, dirty|=is_write, last_access_seq）。
-    (void)pid;
-    (void)page_no;
-    (void)is_write;
+    // 只完成仍有页表项的缺页请求，忽略退出后的迟到回调和重复完成。
+    auto table = page_tables_.find(pid);
+    if (table == page_tables_.end()) return;
+    auto entry = table->second.find(page_no);
+    if (entry == table->second.end() || entry->second.valid) return;
+
+    int id = FindFreeFrame();
+    if (id < 0) {
+        id = policy_ == REPL_LRU ? SelectVictimLRU() : SelectVictimClock();
+        if (id < 0) return;
+        EvictFrame(id);
+    }
+    PageTableEntry& pte = entry->second;
+    FrameEntry& frame = frames_[id];
+    frame.pid = pid;
+    frame.page_no = page_no;
+    pte.frame_id = id;
+    pte.valid = true;
+    pte.in_swap = false;
+    frame.referenced = pte.referenced = true;
+    frame.dirty = pte.dirty = is_write;
+    frame.last_access_seq = pte.last_access_seq = ++access_seq_;
+    ++swap_ins_;
 }
 
 void MemoryManager::FreeProcessMemory(int pid) {
-    for (unsigned int i = 0; i < num_frames_; ++i) {
-        if (frames_[i].pid == pid) {
-            frames_[i].pid = 0;
-        }
+    for (FrameEntry& frame : frames_) {
+        if (frame.pid == pid) frame.Clear();
     }
+    page_tables_.erase(pid);
 }
 
 double MemoryManager::GetFaultRate() const {
