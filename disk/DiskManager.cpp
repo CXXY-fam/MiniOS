@@ -42,14 +42,43 @@ void HardDisk::StartRequest(const DiskRequest& req) {
 }
 
 void HardDisk::InsertSCAN(const DiskRequest& req) {
-    // [TODO - 成员E] 实现磁盘扫描类调度算法（如 SCAN/LOOK）的队列有序插入逻辑，亦可结合 FCFS/SSTF 对比调优。
-    io_queue_.push_back(req);
+    // 按磁头经过请求的先后顺序排队。磁头在 50 且向上时，先到 60、80，再折返到 40、20。
+    // 这里用 LOOK 的折返规则：当前方向没有请求时就折返，不额外访问空磁道。
+    const bool up = direction_ == DIR_INC;
+    const bool ahead = up ? req.track >= current_track_ : req.track <= current_track_;
+    auto it = io_queue_.begin();
+    for (; it != io_queue_.end(); ++it) {
+        bool otherAhead = up ? it->track >= current_track_ : it->track <= current_track_;
+        if (ahead != otherAhead) {
+            if (ahead) break;  // 去程请求排在回程请求之前
+            continue;
+        }
+        // 同一段路上，向上时小磁道优先，向下时大磁道优先。相同磁道按到达顺序。
+        bool ascending = ahead ? up : !up;
+        if (ascending && req.track < it->track) break;
+        if (!ascending && req.track > it->track) break;
+    }
+    io_queue_.insert(it, req);
 }
 
 std::list<DiskRequest>::iterator HardDisk::PickNextSSTF() {
-    // [TODO - 成员E] 实现 SSTF（最短寻道时间优先）选择：
-    // 在 io_queue_ 中选取距离 current_track_ 最近的请求迭代器返回。
-    return io_queue_.begin();
+    // SSTF 每次选离当前磁头最近的请求。距离相同时保留先到的请求。
+    auto best = io_queue_.begin();
+    for (auto it = io_queue_.begin(); it != io_queue_.end(); ++it) {
+        if (std::abs(it->track - current_track_) < std::abs(best->track - current_track_)) {
+            best = it;
+        }
+    }
+    return best;
+}
+
+void HardDisk::StartNextRequest() {
+    if (io_queue_.empty()) return;
+    // FCFS 按到达顺序出队，扫描队列已经排好序，只有 SSTF 需要现场比较。
+    auto next = policy_ == DISK_SSTF ? PickNextSSTF() : io_queue_.begin();
+    DiskRequest request = *next;
+    io_queue_.erase(next);  // 硬件计算队列深度时会把正在服务的请求单独加一。
+    StartRequest(request);
 }
 
 void HardDisk::SubmitRequest(const DiskRequest& req) {
@@ -73,15 +102,7 @@ bool HardDisk::StepTick(DiskRequest& out_done) {
     completed_count_++;
     active_req_ = DiskRequest(-1, 0, false, -1, false);
 
-    if (!io_queue_.empty()) {
-        std::list<DiskRequest>::iterator next_it = io_queue_.begin();
-        if (policy_ == DISK_SSTF) {
-            next_it = PickNextSSTF();
-        }
-        DiskRequest next_req = *next_it;
-        io_queue_.erase(next_it);
-        StartRequest(next_req);
-    }
+    StartNextRequest();
     return true;
 }
 
@@ -93,6 +114,8 @@ void HardDisk::RemoveProcess(int pid) {
     if (active_req_.pid == pid) {
         active_req_ = DiskRequest(-1, 0, false, -1, false);
         remaining_ticks_ = 0;
+        // 被取消的请求不会产生完成中断。立即接手下一项，避免其他进程一直等待。
+        StartNextRequest();
     }
     FreeAllBlocksOfProcess(pid);
 }

@@ -59,3 +59,39 @@ C:\MinGw\bin\g++.exe -std=c++11 -static -I. probe/hw_probe_demo.cpp -o hw_probe_
 KernelRuntime 已按本地身份生成 `log/rt_542413460105_20261228_PM.log`。个人配置、运行日志与 `.exe` 均为本地附件，未提交到 Git。上述跳过指令是初始 TODO 的预期结果，不能视为 D 模块功能通过；第 2 天实现 `DeviceManager` 后再由 W1～W3 与 `tools/accept.bat` 验证。
 
 接口梳理形成 [设备与锁接口文档](docs/DEVICE_LOCK_INTERFACES.md)，并暴露出两项需在 #5/#6 联调确认的契约风险：阻塞型 `DEV_REQ/LOCK` 请求被接受后 PC 只能前进一次；`OnProcessBlocked` 已触发调度切换后，`ExecuteOneCpuCycle` 末尾无条件 `OnClockTick` 可能把时间片计到新进程。
+
+## Day 1 合并后自检 · 2026-12-28 22:11:03
+
+组长在 main（aac3b16）手动执行 tools/accept.bat。按本机 log/rt_*_20261228_PM.log 中构建时间 22:07:38、trigger=accept 的四组 BENCH_DONE 与上午 11:05:13 的 AM 记录比较。仅分析已有日志，分数根据 tools/accept.py 判定。
+
+|负载|周期|完成进程|跳过指令|平均周转时间（周期，合并前 → 后）|
+|---|---:|---:|---:|---:|
+|W1|25|3|10|21 → 21|
+|W2|15|2|13|12.5 → 11.5|
+|W3|21|4|12|14.75 → 15|
+|W4|303|17|118|52.82 → 53|
+
+四组周期、完成数、跳过数均未改变，日志泄漏计数均为 0。W3 最大带权周转时间 19 → 20。基础 0/60，W4 正确性失败，参考 0/100。内核尚未接入 FORK、WAIT 等 9 条指令，无法据此确认各模块正确性。静态检查发现 EXIT 后可能提前扣减下一进程的时间片，合并前也存在，需对照单步验证。五步磁盘测试另行核对。
+
+## E02 · 2026-12-29 上午 · 磁盘读写与调度
+
+在 main 的 aac3b16 工作区用 CLion 内置 GCC 13.1.0、CMake Debug 编译。Dev-C++ 5.11 自带 GCC 4.9.2 按 MiniOS.dev 源文件清单以 C++11 编译复测。两套构建的 disk_io 和 W3 输出分别一致。所有本次原始文件在本地 log/day02-am/。
+
+- before.txt 和 w3.txt 分别为 W3 改动前后。硬件磁盘调用 0 → 8，寻道量 0 → 365，跳过指令 12 → 4，周期 21 → 73。新增真实 I/O 耗时，不能据此评价优化。剩余 4 条均为 DEV_REQ。4 个进程完成，泄漏计数全为 0，服务周期合计和执行周期均为 21。
+- queue.txt、dev-queue.txt 来自 tests/disk_queue.cpp，独立检查 FCFS、SSTF 同距离先到优先、扫描折返、同磁道顺序和在途请求取消后继续出队。未加载 HAL，不能代表硬件性能。课程未给出磁道端点，SCAN 与 LOOK 均按最远等待请求折返，不模拟到物理端点的空驶。
+- io.txt、dev-io.txt 和 step.txt 对应 tests/disk_io.wk。四次读写、四个进程完成、执行 8 周期、中断 20 周期、空闲 1 周期、总计 29 周期，寻道量 180。首步 PID 2 为 BLOCKED_IO，PC 已到 1。blocks.txt 的五步空闲块数通过回归。
+- exit.wk 与 block.wk 验证 RR 时间片。首轮脚本多发 show p 导致重复快照，见 quantum-exit.txt。只发 step 2、step 后，两组在 Tick 2 仍运行 b，Tick 3 转到 c，见 rr-exit.txt、rr-block.txt。
+- tools/accept.bat 结果见 accept.txt，基础 0/60，W4 跳过 66 条，正确性未通过。尚不能确认三处预设缺陷全部修复。
+
+### Windows PowerShell 复现
+
+在工程根目录使用 CLion 内置 MinGW，先构建 MiniOS 目标。独立队列测试单独编译，不加入主程序。
+
+~~~powershell
+$compiler = 'D:\APP\biacheng\C\Clion\CLion 2025.2.3\bin\mingw\bin\g++.exe'
+& $compiler -std=c++11 -static tests/disk_queue.cpp disk/DiskManager.cpp -o .\disk_queue.exe
+.\disk_queue.exe
+.\MiniOS.exe --workload tests/disk_io.wk
+.\MiniOS.exe --workload workloads/w3_dev_disk.wk
+.\tools\accept.bat
+~~~

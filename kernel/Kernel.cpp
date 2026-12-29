@@ -114,9 +114,11 @@ void Kernel::ExecuteOneCpuCycle() {
         return;
     }
 
+    // 在可能引起阻塞或退出的指令之前，先把本周期记给实际执行指令的进程。
+    pcb->AddServiceTick();
     const Instruction& ins = pcb->CurrentInstruction();
     // [TODO - 成员A（组长）] 完善 13 条指令集（ISA）微内核分发与缺页异常处理与指令重执机制：
-    // 待接入：访存与缺页重试、设备请求、磁盘读写、互斥锁、FORK 和 WAIT。
+    // 待接入：访存与缺页重试、设备请求、互斥锁、FORK 和 WAIT。
     switch (ins.op) {
         case OP_COMPUTE: {
             if (pcb->GetComputeLeft() < 0) {
@@ -125,6 +127,16 @@ void Kernel::ExecuteOneCpuCycle() {
             pcb->SetComputeLeft(pcb->GetComputeLeft() - 1);
             if (pcb->GetComputeLeft() <= 0) {
                 pcb->AdvancePC();
+            }
+            break;
+        }
+        case OP_DISK_R:
+        case OP_DISK_W: {
+            // DISK_W 0 25 表示向 0 号盘的 25 号磁道写入。读写共用同一个提交接口。
+            // 请求被接受后进程立即阻塞。先推进 PC，唤醒后才不会重复提交同一次读写。
+            pcb->AdvancePC();
+            if (!disk_mgr_->RequestDiskIO(pid, ins.arg1, ins.arg2, ins.op == OP_DISK_W)) {
+                std::cerr << "[WARN] Invalid disk: " << ins.arg1 << std::endl;
             }
             break;
         }
@@ -161,8 +173,12 @@ void Kernel::ExecuteOneCpuCycle() {
             break;
         }
     }
-    // 消耗当前运行进程 1 个 CPU 调度时间片并驱动老化与轮转
-    proc_mgr_->OnClockTick(current_tick_);
+    // 阻塞或退出可能已经让另一个进程上 CPU，不能提前扣掉它的时间片。
+    if (proc_mgr_->GetRunningPid() == pid) {
+        proc_mgr_->OnClockTick(current_tick_);
+    } else {
+        pcb->ConsumeCpuTick();
+    }
 }
 
 void Kernel::CheckAndRecoverDeadlock() {

@@ -58,6 +58,7 @@ private:
 
     int ComputeServiceTicks(int from_track, const DiskRequest& req) const;
     void StartRequest(const DiskRequest& req);
+    void StartNextRequest();
     void InsertSCAN(const DiskRequest& req);
     std::list<DiskRequest>::iterator PickNextSSTF();
 };
