@@ -95,3 +95,18 @@ $compiler = 'D:\APP\biacheng\C\Clion\CLion 2025.2.3\bin\mingw\bin\g++.exe'
 .\MiniOS.exe --workload workloads/w3_dev_disk.wk
 .\tools\accept.bat
 ~~~
+
+## E03 · 2026-12-29 下午 · 内核指令与回调
+
+基线为 leader 的 2581039，未拉取组员新代码。CLion 自带 GCC 13.1.0、CMake Debug，另用 Dev-C++ 5.11 所附 GCC 4.9.2 按 MiniOS.dev 清单命令行编译。以下输出保存在本地 log/day02-pm/，dev- 前缀为第二套编译器的结果。
+
+### 真实程序与课程自检
+
+- 两套构建运行 tests/fork_wait.wk、tests/disk_io.wk 与 W1～W4，六组分别输出一致（family、io、w1～w4 的 txt）。磁盘块五步测试通过（blocks.txt）。
+- 复现父子进程时，在 Windows PowerShell 工程根目录运行 `.\MiniOS.exe --workload tests/fork_wait.wk --interactive`，依次输入 step 2、step 3、run、quit。fork.txt 中第 2 周期父进程 WAITING、子进程从 PC=1 开始，第 5 周期父进程恢复，7 周期完成 2 个进程。
+- tools/accept.bat 实测 34/60（accept.txt）。W1 得 14，死锁检测和恢复均为 0。W2 得 0，13 次访问、0 次缺页。W3 得 20，寻道量 365，设备仍为占位实现。四组泄漏计数均为 0，尚不足以确认真实资源清理。
+- W4 显示 100/100，但 MmuCalls=0，MinMmu=64，未完成真实访存，排除出性能对照。硬件独立测量 cycles.cpp 与 cycles.txt 的三次访问总周期/额外停顿为 5/4、1/0、1/0。
+
+### 模拟接口隔离测试
+
+本地 make_stubs.py 仅生成独立测试用的 C/D 替身，check.cpp 链接实际 Kernel、DiskManager 和进程模块。check.txt 验证一次写缺页后重试、4 周期停顿、设备唤醒、模拟等待环 [3,2] 终止 PID 3 并恢复幸存进程。替身未参与 MiniOS.exe 构建、课程自检或评分。

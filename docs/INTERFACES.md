@@ -17,11 +17,11 @@
 例如 LOAD 缺页时，程序计数器 PC 保持在当前指令。换入完成、唤醒并再次调度后重试，命中才前进。以上为目标行为，初始框架仍有 TODO。
 ## Day 1 · 从一个时钟周期看 13 条指令
 
-在 kernel/Kernel.cpp 的 StepTick 中，先接收新进程，再推进磁盘和设备。随后 CPU 只消耗一种周期。中断优先，其次是访存停顿，再次是执行指令，无进程可运行时记为空闲。满足检测条件时调用 CheckAndRecoverDeadlock，最后通知硬件并将时钟加一。死锁恢复函数仍待实现。
+在 kernel/Kernel.cpp 的 StepTick 中，先接收新进程，再推进磁盘和设备。随后 CPU 只消耗一种周期。中断优先，其次是访存停顿，再次是执行指令，无进程可运行时记为空闲。满足检测条件时调用 CheckAndRecoverDeadlock，最后通知硬件并将时钟加一。第 1 天的死锁恢复函数仍待实现，后续进度见下文。
 
 WorkloadLoader 将负载文本拆成操作码和参数。ExecuteOneCpuCycle 从当前进程的 PCB（保存进程状态的控制块）取出指令。PC 是下一条待执行指令的位置。
 
-|指令|模块和调用关系|当前状态|
+|指令|模块和调用关系|第 1 天状态|
 |---|---|---|
 |COMPUTE|PCB 的剩余计算周期递减，用完才 AdvancePC|框架已有|
 |LOAD、STORE|C 的 TryAccess，缺页时由 E 的 RequestSwapIn 提交，A 在 OnSwapInComplete 中完成映射和唤醒|待接入|
@@ -66,3 +66,19 @@ D 模块的详细接口、队列状态、等待图和退出清理契约见 [设�
 - `LOCK` 等待队列按 FIFO 移交，`UNLOCK` 只允许持有者释放，并在移交时只唤醒队首一次。
 - `Kernel::OnProcessTerminated` 最终调用 `dev_mgr_->ReleaseAllForProcess(pid)`，必须同时清理活动设备、假脱机缓冲区、设备等待队列、持锁与锁等待队列。
 - 当前 `ExecuteOneCpuCycle` 在可能已经 `DispatchNext` 后仍调用 `OnClockTick`，需要 A/B/D 在接入阻塞指令时确认时间片只计给本周期实际运行的进程。
+
+## Day 2 · 组长分支的指令约定
+
+截至 12 月 29 日下午，Kernel 已有 13 个操作码分支。以下描述基于 leader 的 2581039 加本次工作区改动。C、D 的新实现尚未合入。
+
+|操作|PC 何时前进|阻塞及唤醒|
+|---|---|---|
+|FORK|先调用 ForkCurrent，再推进父进程 PC|子进程从原 PC + 1 开始，避免跳过一条|
+|WAIT|先推进一次，再调用 WaitCurrent|等待中的父进程由子进程退出路径唤醒。无子进程时直接继续|
+|LOAD / STORE|仅命中时推进|缺页时由 RequestSwapIn 阻塞。换入回调先 CompleteSwapIn 再 WakeupProcess，唤醒后重试|
+|DEV_REQ / LOCK / UNLOCK|提交一次后继续下一条|排队阻塞由 D 通过回调通知，返回 false 且未阻塞时记录告警|
+|DISK_R / DISK_W|发起请求前推进一次|普通 I/O 完成后直接唤醒，不重发读写|
+
+内存模块的 GetLastAccessCycles 约定返回硬件访问总周期，含指令执行的 1 周期。内核只计剩余停顿。合入 C 后用 W4 的 MmuCalls、MmuStall 与 MemStallCycles 复查。
+
+死锁检测由 D 返回等待环中的 PID。内核在恢复开关开启时终止最大 PID，只有 ForceAbortProcess 成功才累加恢复次数。资源由退出回调回收，D 负责向等待者移交锁。

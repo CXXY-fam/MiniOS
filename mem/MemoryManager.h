@@ -71,7 +71,7 @@ private:
     int page_faults_;
     int swap_outs_;
     int swap_ins_;
-    int last_access_cycles_;
+    int last_access_cycles_ = 0;
 
     std::vector<FrameEntry> frames_;
     std::map<int, std::map<int, PageTableEntry> > page_tables_;
