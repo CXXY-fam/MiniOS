@@ -56,7 +56,7 @@ C:\MinGw\bin\g++.exe -std=c++11 -static -I. probe/hw_probe_demo.cpp -o hw_probe_
 | `MiniOS.exe --workload workloads/w3_dev_disk.wk --trigger day01-d-w3` | 0 | 21 ticks，完成 4 个进程，跳过 12 条指令，泄漏 0/0/0 | `log/day01-d-w3-console.txt` |
 | `hw_probe_demo.exe` | 0 | HAL ABI 202602；2 页工作集 TLB 命中 38、未命中 2 | `log/day01-d-probe-console.txt` |
 
-KernelRuntime 已按本地身份生成 `log/rt_542413460105_20261228_PM.log`。个人配置、运行日志与 `.exe` 均为本地附件，未提交到 Git。上述跳过指令是初始 TODO 的预期结果，不能视为 D 模块功能通过；第 2 天实现 `DeviceManager` 后再由 W1～W3 与 `tools/accept.bat` 验证。
+KernelRuntime 已按本地身份生成 `log/rt_<学号>_20261228_PM.log`。个人配置、运行日志与 `.exe` 均为本地附件，未提交到 Git。上述跳过指令是初始 TODO 的预期结果，不能视为 D 模块功能通过；第 2 天实现 `DeviceManager` 后再由 W1～W3 与 `tools/accept.bat` 验证。
 
 接口梳理形成 [设备与锁接口文档](docs/DEVICE_LOCK_INTERFACES.md)，并暴露出两项需在 #5/#6 联调确认的契约风险：阻塞型 `DEV_REQ/LOCK` 请求被接受后 PC 只能前进一次；`OnProcessBlocked` 已触发调度切换后，`ExecuteOneCpuCycle` 末尾无条件 `OnClockTick` 可能把时间片计到新进程。
 
@@ -95,6 +95,30 @@ $compiler = 'D:\APP\biacheng\C\Clion\CLion 2025.2.3\bin\mingw\bin\g++.exe'
 .\MiniOS.exe --workload workloads/w3_dev_disk.wk
 .\tools\accept.bat
 ~~~
+
+## D02 · 2026-12-29 上午 · 设备管理与死锁恢复（#8）
+
+在 main `05ab731` 上修改 `dev/DeviceManager.h/.cpp`，并在 `kernel/Kernel.cpp` 接入 `DEV_REQ`、`LOCK`、`UNLOCK`、`FORK`、`WAIT` 与周期死锁恢复。`DeviceManager` 实现独占设备 FIFO、假脱机容量 3、8 把互斥锁、基于等待图的三色 DFS、最大 PID victim 选择及可重复执行的退出清理。构建和运行使用 `C:\MinGW\bin\g++.exe` 6.3.0，`-std=c++11 -static`；`accept.py` 由临时 Python 3.12.8 执行。
+
+~~~powershell
+C:\MinGW\bin\g++.exe -std=c++11 -static -I. tests/device_manager.cpp dev/DeviceManager.cpp -o device_manager_test.exe
+.\device_manager_test.exe
+C:\MinGW\bin\g++.exe -std=c++11 -static -I. main.cpp common/KernelRuntime.cpp proc/PCB.cpp proc/ProcessManager.cpp mem/MemoryManager.cpp dev/DeviceManager.cpp disk/DiskManager.cpp kernel/WorkloadLoader.cpp kernel/Kernel.cpp -o MiniOS.exe
+python tools/accept.py
+~~~
+
+| 入口 | 结果 | 泄漏 | 本地输出 |
+|---|---|---:|---|
+| `device_manager_test.exe` | 通过：假脱机补位、独占 FIFO、锁去重/移交、等待环、无环图、退出幂等清理 | — | `log/day02-am/device-manager-test.txt` |
+| `tests/device_locks.wk` | 18 ticks，完成 2，跳过 0，死锁 Det=1/Rec=1 | 0/0/0 | `log/day02-am/device_locks.txt` |
+| W1 `w1_lifecycle_ipc.wk` | 26 ticks，完成 4，跳过 0，Det=1/Rec=1 | 0/0/0 | `log/day02-am/w1.txt` |
+| W3 `w3_dev_disk.wk` | 63 ticks，完成 4，跳过 0，Seek=235 | 0/0/0 | `log/day02-am/w3.txt` |
+| W2 `w2_vm_swap.wk` | 回归：15 ticks，完成 2，跳过 13 | 0/0/0 | `log/day02-am/w2.txt` |
+| `tests/disk_io.wk` | 回归：29 ticks，完成 4，跳过 0 | 0/0/0 | `log/day02-am/disk_io.txt` |
+| `tests/blocks.wk` | 回归：5 ticks，完成 1；空间不足告警符合预期 | 0/0/0 | `log/day02-am/blocks.txt` |
+| `tools/accept.py` | **40/60**：W1 20/20、W3 20/20；W2 0/20；W4 正确性失败（Skipped=64，Completed=18） | 0/0/0 | `log/day02-am/accept.txt` |
+
+W1 在接入 B 的 `FORK/WAIT` 分发后由跳过 2 条变为跳过 0；W3 在接入 D 的 `DEV_REQ` 后由跳过 4 条变为跳过 0。W1、W3、锁自测均实测零泄漏；独立 `tests/disk_queue.cpp` 的 FCFS/SSTF/SCAN/LOOK、折返和取消测试也通过。W2 仍是 0 次访存，说明 C 的请求分页与内核 `LOAD/STORE` 尚未联调，属于下一项阻塞；W4 剩余 64 条跳过来自 `LOAD/STORE`。个人运行日志留在 `log/rt_<学号>_20261229_AM.log` 与 `log/rt_<学号>_20261229_PM.log`，未提交到 Git。同步删除 #23 遗留的学号文本。
 
 ## E03 · 2026-12-29 下午 · 内核指令与回调
 

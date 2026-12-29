@@ -28,6 +28,8 @@
 - 按组长安排在 leader 独立开发，未同步组员新代码。内核 13/13 条分发已接入，新增换入回调、死锁恢复和父子进程测试。内存头文件仅初始化原本未赋值的访问周期字段。
 - [E03](EXPERIMENTS.md) 两套构建复测一致。当前自检 34/60，W4 访存调用不足。缺页和死锁的模拟回调测试通过，真实 C/D 联调待验证。下午日志已生成，未代交。
 
+- D（#8）已实现 `dev/DeviceManager.cpp` 的独占/假脱机设备、8 把互斥锁、WFG 三色 DFS 死锁检测与 `ReleaseAllForProcess` 全量回收；已接入 `DEV_REQ`、`LOCK`、`UNLOCK`，并补接 `FORK/WAIT` 与死锁恢复入口。新增 `tests/device_manager.cpp` 和 `tests/device_locks.wk`，单元测试、W1、W3 均通过；`tools/accept.bat` 从 0/60 提升到 40/60，W1/W3 各得 20 分，泄漏均为 0，见 [D02](EXPERIMENTS.md)。#23 文档中的学号文本已脱敏。
+
 ## 下一步
 
 1. 核对教学平台附件及全员工作日志。GitHub #1、#2、#4 仍开放，#3 已关闭。保留原始日志供最终汇总。
