@@ -30,3 +30,4 @@ add_executable(MiniOS
     kernel/Kernel.cpp
 )
 add_executable(hw_probe_demo probe/hw_probe_demo.cpp)
+add_executable(apic_probe probe/apic_probe.cpp)
