@@ -171,3 +171,13 @@ W1 在接入 B 的 `FORK/WAIT` 分发后由跳过 2 条变为跳过 0；W3 在�
 CLion 附带 GCC 13.1.0（CMake Debug）和 Dev-C++ 5.11 附带 GCC 4.9.2（按 MiniOS.dev 清单命令行编译），C++11。5 个 tests/*.wk 和四个公开测试的输出逐字节一致，W1～W4 资源泄漏均为 0。另通过设备、内存、磁盘三个独立测试，磁盘块五步检查、双环恢复检查通过。未运行教师端 T1～T4。
 
 本地证据保存在独立工作树 log/integration/，accept.txt 为实际 tools/accept.bat 输出，dev- 前缀为第二套构建输出，two-cycles.wk 为双环测试输入。工作树根目录下双击 tools/accept.bat 可复测。
+
+## E05、E06 · 2026-12-30 上午
+
+leader b92466c 工作区，C++11，CLion MinGW GCC 13.1.0 Debug 和 Dev-C++ 5.11 附带 GCC 4.9.2 命令行。自检 8 项通过、零泄漏，W4 为 682 周期、187.22 周期、23.96 倍，参考 72/100。未运行教师端测试。
+
+[双盘与四类对照实验](docs/day03/README.md)及[脱敏输出](docs/day03/measurements.txt)。本机原件位于 log/day03-am/，accept.txt 为自检，clion-isolated.txt、repeat-isolated.txt 和 dev-isolated.txt 逐字节一致。Studio 的 run_hardware_probe(True) 重新编译运行，逐行一致。clion-paired.txt 保留未隔离磁盘状态的中间实验。组员独立结果待核对。
+
+## E07 · 稀疏唤醒
+
+2026-12-30 上午，MinGW GCC 13.1.0，独立测试 9 个窗口。窗口 0、4、8 的第二次阻塞至唤醒分别为 3、7、19 周期，唤醒到执行为 5、5、7 周期。见 [E07](docs/day03/README.md) 及 log/day03-am/resume-timed.txt。
