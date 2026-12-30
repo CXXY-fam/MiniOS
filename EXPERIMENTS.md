@@ -14,6 +14,10 @@ Windows，CLion 2025.2.3，CMake 4.0.2，Ninja 1.12.1，MinGW GCC 13.1.0，Debug
 
 后续每次记录版本、输入、策略参数、总完成时间、平均周转时间、最大带权周转时间、泄漏和原始输出路径。每次仅改变一项策略，再测组合。
 
+## C03 · 2026-12-30 上午 · DRAM 步长（#11）
+
+以 `9e1e79e` 为基线，VS 2022 x64 Debug、HAL ABI 202602。2/4 页、3 个起点、24 个步长、3 次重复，逐次核对 17,280 条记录。四页步长 5、2、6 的预热后均值为 1、3.5、6 周期，40 次内分别冲突 0、19、39 次。见 [复现和分析](docs/day03/dram.md) 与 [逐次数据](docs/day03/dram.csv)。原始 CSV 和运行附件留在本地。默认探测入口运行正常，`tools/accept.bat` 基础 60/60、W4 参考 72/100。
+
 ## C02 · 2026-12-29 上午 · 请求分页（#7）
 
 基于 `05ab731`，Windows x64、VS 2022 Debug，课程 HAL。`MiniOS.exe --workload workloads/w2_vm_swap.wk` 使用 3 帧、4096 字节/页、MLFQ、SCAN。另将副本 `build/w2-clock.wk` 的 CONFIG 第 5 个数从 0 改为 1，仅切换置换策略。
