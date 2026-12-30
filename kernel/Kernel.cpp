@@ -3,6 +3,13 @@
 #include <iostream>
 #include <algorithm>
 
+#ifndef MINIOS_IRQ_DYNAMIC_WINDOW
+#define MINIOS_IRQ_DYNAMIC_WINDOW 4
+#endif
+#ifndef MINIOS_IRQ_QUIET_TICKS
+#define MINIOS_IRQ_QUIET_TICKS 32
+#endif
+
 namespace minios {
 
 Kernel::Kernel(const SystemConfig& cfg, bool verbose)
@@ -260,8 +267,8 @@ void Kernel::StepTick() {
     // 两块盘并行工作时才开始合并中断。连续空闲一段时间后再关闭，
     // 避免一次短暂的队列空隙触发两次昂贵的窗口重配。
     if (HwHal::IsReady() && HwHal::Get().irq_set_coalesce_ex) {
-        const int window = 4;
-        const int quietTicks = 8 * window;
+        const int window = MINIOS_IRQ_DYNAMIC_WINDOW;
+        const int quietTicks = MINIOS_IRQ_QUIET_TICKS;
         bool busy = disk_mgr_->HasActiveDiskIO();
         if (busy) last_disk_tick_ = current_tick_;
         bool enable = disk_mgr_->IsDiskBusy(0) && disk_mgr_->IsDiskBusy(1);

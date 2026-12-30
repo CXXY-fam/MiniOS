@@ -1,0 +1,9 @@
+# One frame: dirty eviction, clean reload and a final resident hit.
+CONFIG 4096 4096 1 1 0 0
+PROC retry 0 0
+  STORE 100
+  LOAD 4196
+  LOAD 100
+  LOAD 100
+  EXIT
+ENDPROC

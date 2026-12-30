@@ -1,0 +1,16 @@
+step
+show m
+step 12
+show m
+step 5
+show m
+step 12
+show m
+status
+step 18
+show m
+step 6
+show m
+step
+show m
+run
