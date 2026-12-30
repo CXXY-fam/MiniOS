@@ -181,3 +181,29 @@ leader b92466c 工作区，C++11，CLion MinGW GCC 13.1.0 Debug 和 Dev-C++ 5.11
 ## E07 · 稀疏唤醒
 
 2026-12-30 上午，MinGW GCC 13.1.0，独立测试 9 个窗口。窗口 0、4、8 的第二次阻塞至唤醒分别为 3、7、19 周期，唤醒到执行为 5、5、7 周期。见 [E07](docs/day03/README.md) 及 log/day03-am/resume-timed.txt。
+## E08 · 2026-12-30 下午独立联调
+
+基于 leader aefec02，在本地 log/day03-pm/integration 下用归档副本组合 [C 的 #29](https://github.com/Roxy0mo/MiniOS/pull/29)（9d51935）及 [D 的 #30](https://github.com/Roxy0mo/MiniOS/pull/30)（9a1c069）。仅整合源码、测试、CMake 和专项文档。C 的探测程序按共同基线 9e1e79e 三方合并，无源码冲突。各分支共有的进度文件留待正式合并时处理。以下数据由组长机 CLion MinGW GCC 13.1.0、C++11、CMake Debug 与课程 HAL 202602 实测。
+
+|项目|操作和结果|本地证据（log/day03-pm/）|
+|---|---|---|
+|B [#10](https://github.com/Roxy0mo/MiniOS/issues/10)|process 分支仍为 b46d408。按评论独立编写 [重放程序](tests/asid_replay.cpp)，两个进程各两页，800 次访问，Q=2、4、8、16、32，ASID 关/开共十组均与公布值一致。未验证 B 的源码。|[数据副本](docs/day03/asid-replay.csv)|
+|C|合并后默认探测输出与上午一致。加 --dram-stride 后以 2/4 页、3 个基址、24 种步长、3 轮、40 次访问生成 17280 行。summarize_dram.py 汇总的 48 行逐行等于 #29 表格。|probe.txt、dram-trace.csv、dram.csv|
+|D|apic_probe --events 的 18 组中断记录与组长相同。apic_wait 和 irq_resume 各自独立运行窗口 0～8，九组时刻一致。动态序列 0、4、2、6 累计重配 28 周期。|apic.txt、leader0～8.txt、device0～8.txt|
+|回归|三项独立测试通过。blocks、device_locks、disk_io、fork_wait、paging_deadlock 五个负载结束时均无泄漏。blocks 第三次申请按设计失败。自检 8/8、60/60，W4 为 72/100。|同名 txt 和 accept.txt|
+
+### 三处缺陷的核查依据
+
+1. **切换时误扣时间片**。在独立副本中只将 ExecuteOneCpuCycle 末尾恢复为原始无条件 OnClockTick，其他代码不变。加载 [三进程用例](tests/dispatch_day03.wk)，执行 step 2、show p。首进程读盘阻塞后，旧逻辑让 PID 3 提早轮转，PID 4 运行。当前 PID 3 仍运行，PID 4 就绪。见 control.txt、fixed.txt。
+2. **取消活动磁盘请求后队列停滞**。原始 RemoveProcess 清空当前请求却不启动下一项。当前 disk_queue 测试移除 PID 6 后 PID 7 正常完成，见 disk_queue.txt。
+3. **退出后残留页表和页框状态**。原框架只清零页框 PID。现在清理页框并移除页表，memory_paging 覆盖 PID 复用、延迟回调及其他进程隔离。见 memory_paging.txt。
+
+第 2、3 项以原始代码核对和当前版本回归为依据。上述为小组排查结论，未经教师逐项确认。
+
+在 Windows PowerShell 项目根目录、MinGW 的 g++ 已加入 PATH 时，可运行以下命令复核 B 的公布参数。时钟测试使用交互模式依次输入 step 2、show p、run、quit。
+
+~~~powershell
+g++ -std=c++11 -static tests/asid_replay.cpp -o build/asid_replay.exe
+.\build\asid_replay.exe
+.\MiniOS.exe --workload tests/dispatch_day03.wk --interactive
+~~~
