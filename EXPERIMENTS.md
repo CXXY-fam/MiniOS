@@ -224,3 +224,9 @@ g++ -std=c++11 -static tests/asid_replay.cpp -o build/asid_replay.exe
 - 结论：密集突发候选窗口 4、稀疏阶段回落到 0，并设置滞回避免频繁切换；第四天再用 W4 对照窗口与调度/磁盘策略，保持 W1～W3 60/60 和零泄漏前置条件。
 
 代码、参数和完整表见 [APIC 探测文档](docs/day03/apic.md)；本机原始输出在 `log/day03-am/apic_probe.txt`、`apic_probe-events.txt`、`apic_wait.txt`，未提交。
+
+## 12-30 下午 · A+E 提前验证 #13
+
+[参数和结果](docs/day04/README.md)。本机 log/day03-opt/ 下按 CSV 名称分目录保存 accept.txt 和 W4.txt。最初 adaptive/ 测试因改动 Kernel.h 后复用旧对象文件而异常退出，未计入 23 组。将头文件纳入缓存键，重编后得到 adaptive_clean 和 adaptive_asid，主工程独立复核一致。学生库综合负载只支持 --case 0，W1～W3 通过 --workload 加载。
+
+最终证据见 final-accept.txt、final-W4.txt、final-*.txt、dev-*.txt。8 个 tests/*.wk 均运行结束，零跳过、零泄漏，blocks 的空间不足为预期警告。稀疏、短双盘和 disk_io 的原版及固定方案输出见 base-*、static-*。主工程和副本运行日志分别存放，不拼接。

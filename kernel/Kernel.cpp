@@ -30,9 +30,9 @@ Kernel::Kernel(const SystemConfig& cfg, bool verbose)
         HwHal::Get().mmu_reset();
         HwHal::Get().disk_reset(cfg.num_disks);
         HwHal::Get().irq_reset();
-        // 初始默认配置：硬件 ASID 标记与 APIC 中断合并均处于关闭状态
-        // 提示：可先通过 probe/hw_probe_demo.cpp 探测底层硬件特性后再决定是否启用
-        HwHal::Get().mmu_enable_asid(0);
+        // ASID 给快表项标记所属进程，切换进程时可以保留原来的地址映射。
+        // 启动时先让单个请求及时唤醒进程，双盘并发后再由 StepTick 开启合并。
+        HwHal::Get().mmu_enable_asid(1);
         HwHal::Get().irq_set_coalesce(0);
     }
 
@@ -257,6 +257,22 @@ void Kernel::CheckDeadlockNow() {
 
 void Kernel::StepTick() {
     AdmitArrivals();
+    // 两块盘并行工作时才开始合并中断。连续空闲一段时间后再关闭，
+    // 避免一次短暂的队列空隙触发两次昂贵的窗口重配。
+    if (HwHal::IsReady() && HwHal::Get().irq_set_coalesce_ex) {
+        const int window = 4;
+        const int quietTicks = 8 * window;
+        bool busy = disk_mgr_->HasActiveDiskIO();
+        if (busy) last_disk_tick_ = current_tick_;
+        bool enable = disk_mgr_->IsDiskBusy(0) && disk_mgr_->IsDiskBusy(1);
+        if ((!coalescing_ && enable) ||
+            (coalescing_ && current_tick_ - last_disk_tick_ >= quietTicks)) {
+            coalescing_ = !coalescing_;
+            int cost = HwHal::Get().irq_set_coalesce_ex(coalescing_ ? window : 0, current_tick_);
+            OnHardwareIrqCycles(cost);
+        }
+    }
+
     disk_mgr_->StepDisks();
     dev_mgr_->StepDevices();
 
