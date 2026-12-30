@@ -43,6 +43,8 @@ private:
     SystemConfig config_;
     bool verbose_;
     int current_tick_;
+    int last_disk_tick_ = 0;
+    bool coalescing_ = false;
     int deadlocks_detected_;
     int deadlocks_recovered_;
     int skipped_instructions_;
