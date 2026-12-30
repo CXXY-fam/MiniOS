@@ -22,6 +22,43 @@
 
 namespace {
 
+// 固定虚页顺序，只改变物理页框间距。每组从冷状态开始，逐次记录计数器增量。
+bool ProbeDramStride(minios::HwHalBinding& hal) {
+    if (!hal.mmu_reset || !hal.mmu_enable_asid || !hal.mmu_get_stats || !hal.probe_mem_step) {
+        std::cerr << "DRAM probe requires the MMU probe and statistics APIs.\n";
+        return false;
+    }
+    const int bases[] = {0, 5, 17};
+    const int visits = 40;
+    std::cout << "pages,base_frame,stride_frames,repeat,step,page,frame,cycles,tlb_miss,row_hit,row_conflict\n";
+    for (int pages = 2; pages <= 4; pages += 2) {
+        for (int base : bases) {
+            for (int stride = 1; stride <= 24; ++stride) {
+                for (int run = 1; run <= 3; ++run) {
+                    hal.mmu_reset();
+                    hal.mmu_enable_asid(1);
+                    HwMmuStats before = {};
+                    hal.mmu_get_stats(&before);
+                    for (int i = 0; i < visits; ++i) {
+                        const int page = i % pages;
+                        const int frame = base + page * stride;
+                        const int cycles = hal.probe_mem_step(1, page, frame, 0);
+                        HwMmuStats after = {};
+                        hal.mmu_get_stats(&after);
+                        std::cout << pages << ',' << base << ',' << stride << ',' << run << ','
+                                  << i << ',' << page << ',' << frame << ',' << cycles << ','
+                                  << after.tlb_misses - before.tlb_misses << ','
+                                  << after.dram_row_hits - before.dram_row_hits << ','
+                                  << after.dram_row_conflicts - before.dram_row_conflicts << '\n';
+                        before = after;
+                    }
+                }
+            }
+        }
+    }
+    return std::cout.flush().good();
+}
+
 std::string EscapeJsonStr(const std::string& s) {
     std::string out;
     out.reserve(s.size() + 8);
@@ -191,13 +228,18 @@ void RecordProbeTelemetry(minios::HwHalBinding& hal, int abi_ver) {
 
 } // anonymous namespace
 
-int main() {
+int main(int argc, char** argv) {
     if (!ValidateProbeIdentity()) return 1;
     if (!minios::HwHal::IsReady()) {
         return 1;
     }
     minios::HwHalBinding& hal = minios::HwHal::Get();
     int abi_ver = hal.get_abi_version();
+    if (argc == 2 && std::strcmp(argv[1], "--dram-stride") == 0) {
+        if (!ProbeDramStride(hal)) return 1;
+        RecordProbeTelemetry(hal, abi_ver);
+        return 0;
+    }
     std::cout << "=== MiniOS 硬件特性微基准探测示例 ===" << std::endl;
     std::cout << "成员: " << MINIOS_STUDENT_ID << " " << MINIOS_STUDENT_NAME
               << " (角色 " << MINIOS_MEMBER_ROLE << ") | HAL ABI Version: " << abi_ver << std::endl;
