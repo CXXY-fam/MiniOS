@@ -230,3 +230,22 @@ g++ -std=c++11 -static tests/asid_replay.cpp -o build/asid_replay.exe
 [参数和结果](docs/day04/README.md)。本机 log/day03-opt/ 下按 CSV 名称分目录保存 accept.txt 和 W4.txt。最初 adaptive/ 测试因改动 Kernel.h 后复用旧对象文件而异常退出，未计入 23 组。将头文件纳入缓存键，重编后得到 adaptive_clean 和 adaptive_asid，主工程独立复核一致。学生库综合负载只支持 --case 0，W1～W3 通过 --workload 加载。
 
 最终证据见 final-accept.txt、final-W4.txt、final-*.txt、dev-*.txt。8 个 tests/*.wk 均运行结束，零跳过、零泄漏，blocks 的空间不足为预期警告。稀疏、短双盘和 disk_io 的原版及固定方案输出见 base-*、static-*。主工程和副本运行日志分别存放，不拼接。
+
+## D04 · 2026-12-31 · 动态中断策略复核与调参（#16）
+
+基于 `main 32f3414`（组长 #33：ASID 开、双盘忙窗口 4、空闲 32 周期关闭），在 `kernel/Kernel.cpp` 增加 `MINIOS_IRQ_DYNAMIC_WINDOW` 与 `MINIOS_IRQ_QUIET_TICKS` 编译参数，默认值保持 4/32 不变。MinGW GCC 6.3、C++11、`-static`；固定其他参数做独立消融。
+
+|空闲阈值 q|W4 总周期|平均周转|最大带权周转|IRQ 周期|重配周期|参考分|
+|---:|---:|---:|---:|---:|---:|---:|
+|4|556|163.39|26.41|313|68|96|
+|8|519|136.39|20.94|274|44|100|
+|16|490|138.61|19.76|242|12|100|
+|24|478|131.17|16.59|234|4|100|
+|**32**|**478**|**131.17**|**16.59**|**234**|**4**|**100**|
+|48|478|131.17|16.59|234|4|100|
+|64|478|131.17|16.59|234|4|100|
+|96|478|131.17|16.59|234|4|100|
+
+动态窗口（q=32）对照：w2=478/137.56/20.94，w3=504/135.67/16.96，w4=478/131.17/16.59，w5=462/131.50/16.41，w6=633/155.56/21.92。w5 的 W4 总周期略低，但 `disk_io` 36→42、平均周转和稀疏等待更差；w2 的 `disk_io` 32 最好但 W4 长尾退化；w6 明显回退。选择保留组长窗口 4。
+
+最终默认策略回归：W1/W2/W3 **60/60**、零泄漏；W4 **478 周期、平均周转 131.17、最大带权周转 16.59、IRQ 234、参考分 100/100**；W1 死锁 Det=1/Rec=1，`tests/device_locks.wk` 18 周期 Det=1/Rec=1，`tests/paging_deadlock.wk` 40 周期 Det=1/Rec=1，泄漏均 0/0/0。`irq_sparse/irq_dual/disk_io` 为 38/77/36 周期。完整表、原始输出和复现命令见 [动态中断调参文档](docs/day04/apic_tuning.md)、[quiet_tuning.csv](docs/day04/quiet_tuning.csv)、[window_tuning.csv](docs/day04/window_tuning.csv)。
