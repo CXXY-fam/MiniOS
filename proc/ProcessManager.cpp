@@ -15,8 +15,10 @@
 #ifndef MINIOS_Q2
 #define MINIOS_Q2 8
 #endif
+// D4 调优：老化阈值 50 -> 65。W4 实测 64~67 区间结果一致（T 448 / R 119.39 / W 17.47），
+// 6 个合成负载与 8 个仓库独立负载上与默认 50 完全一致；见 B-D4-优化与消融报告。
 #ifndef MINIOS_AGE_THRESHOLD_OVERRIDE
-#define MINIOS_AGE_THRESHOLD_OVERRIDE 50
+#define MINIOS_AGE_THRESHOLD_OVERRIDE 65
 #endif
 // 默认开启自适应 io_boost：仅当就绪队列长度 <= 1（系统不拥塞）时提升到 level 0；
 // -DMINIOS_IO_BOOST_LVL=-1 可完全关闭用于消融实验
