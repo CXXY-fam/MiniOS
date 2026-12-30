@@ -211,6 +211,7 @@ static bool ValidateMemberIdentity(const std::string& id,
 int main(int argc, char* argv[]) {
     std::string workload_path = "";
     int case_id = -1;
+    std::string page_policy;
     std::string member_id = MINIOS_STUDENT_ID;
     std::string member_name = MINIOS_STUDENT_NAME;
     std::string member_role = MINIOS_MEMBER_ROLE;
@@ -224,6 +225,12 @@ int main(int argc, char* argv[]) {
             workload_path = argv[++i];
         } else if ((arg == "--case" || arg == "-c") && i + 1 < argc) {
             case_id = std::atoi(argv[++i]);
+        } else if (arg == "--page-policy") {
+            if (++i >= argc || (std::string(argv[i]) != "lru" && std::string(argv[i]) != "clock")) {
+                std::cerr << "Expected --page-policy lru|clock" << std::endl;
+                return 1;
+            }
+            page_policy = argv[i];
         } else if ((arg == "--member" || arg == "-m") && i + 1 < argc) {
             member_id = argv[++i];
         } else if (arg == "--trigger" && i + 1 < argc) {
@@ -286,6 +293,20 @@ int main(int argc, char* argv[]) {
         }
     } else {
         if (!minios::WorkloadLoader::LoadFromFile(workload_path, suite)) return 1;
+    }
+
+    // 策略对照仅用于文件负载和公开 W4；保留默认配置与教师评测入口。
+    if (!page_policy.empty()) {
+        if (case_id > 0) {
+            std::cerr << "Policy comparison requires a file workload or public W4." << std::endl;
+            return 1;
+        }
+        suite.config.page_policy = page_policy == "lru" ? minios::REPL_LRU : minios::REPL_CLOCK;
+        wl_label += ":" + page_policy;
+        std::cout << "[POLICY] " << page_policy << " RAM=" << suite.config.ram_bytes
+                  << " PageSize=" << suite.config.page_size << " Disks=" << suite.config.num_disks
+                  << " Scheduler=" << suite.config.sched_policy << " DiskPolicy=" << suite.config.disk_policy
+                  << std::endl;
     }
 
     std::string build_ts = std::string(__DATE__) + " " + std::string(__TIME__);
