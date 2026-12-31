@@ -24,6 +24,19 @@ static void checkOrder(DiskSchedPolicy policy, std::vector<int> expected) {
 }
 
 int main() {
+    // 一个远请求与一串近请求竞争。第 8 个请求完成后应优先处理远请求。
+    HardDisk busy(0, DISK_SSTF);
+    busy.SubmitRequest(DiskRequest(2, 0));
+    busy.SubmitRequest(DiskRequest(3, 190));
+    for (int pid = 4; pid <= 14; ++pid)
+        busy.SubmitRequest(DiskRequest(pid, 1));
+    assert(finish(busy) == 2);
+    for (int pid = 4; pid <= 10; ++pid) assert(finish(busy) == pid);
+    assert(finish(busy) == 3);
+    for (int pid = 11; pid <= 14; ++pid) assert(finish(busy) == pid);
+    assert(busy.IsIdle());
+
+
     checkOrder(DISK_FCFS, {2, 3, 4, 5, 6, 7});
     checkOrder(DISK_SSTF, {2, 3, 5, 7, 4, 6});
     checkOrder(DISK_SCAN, {2, 5, 7, 4, 3, 6});

@@ -64,6 +64,10 @@ void HardDisk::InsertSCAN(const DiskRequest& req) {
 std::list<DiskRequest>::iterator HardDisk::PickNextSSTF() {
     // SSTF 每次选离当前磁头最近的请求。距离相同时保留先到的请求。
     auto best = io_queue_.begin();
+    // SSTF 按到达顺序保存等待队列。若队首已经等过 8 次完成事件，
+    // 就让它先执行，避免近磁道请求不断插队。这里数的是请求，不是时钟周期。
+    const int maxBypass = 8;
+    if (completed_count_ - best->queued_at >= maxBypass) return best;
     for (auto it = io_queue_.begin(); it != io_queue_.end(); ++it) {
         if (std::abs(it->track - current_track_) < std::abs(best->track - current_track_)) {
             best = it;
@@ -89,6 +93,7 @@ void HardDisk::SubmitRequest(const DiskRequest& req) {
             InsertSCAN(req);
         } else {
             io_queue_.push_back(req);
+            io_queue_.back().queued_at = completed_count_;
         }
     }
 }
@@ -215,10 +220,13 @@ bool DiskManager::RequestDiskIO(int pid, int disk_id, int track, bool is_write) 
 
 bool DiskManager::RequestSwapIn(int pid, int page_no, bool is_write) {
     if (disks_.empty()) return false;
-    // 默认将对换区固定在 Disk 0 内圈高磁道（150~197）
-    // 提示：可通过 probe/hw_probe_demo.cpp 实测 Disk 0 与 Disk 1 的物理延迟特征后再做通道优化
+    // 保留原有换页磁道映射。普通 DISK_R 和 DISK_W 仍使用指令指定的盘号。
     int swap_track = 150 + ((pid * 7 + page_no * 5) % 48);
-    disks_[0]->SubmitRequest(DiskRequest(pid, swap_track, true, page_no, is_write));
+    // 队列长度包括正在服务的请求。机械盘已有至少两项排队时，
+    // 让空闲的固态盘分担读缺页。写缺页仍走原盘，避免给固态盘增加写入。
+    const bool offload = !is_write && disks_.size() > 1 &&
+                         disks_[0]->GetQueueLength() >= 3 && disks_[1]->IsIdle();
+    disks_[offload ? 1 : 0]->SubmitRequest(DiskRequest(pid, swap_track, true, page_no, is_write));
     if (callbacks_) callbacks_->OnProcessBlocked(pid, STATE_BLOCKED_PF);
     return true;
 }

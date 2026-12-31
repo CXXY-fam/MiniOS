@@ -3,9 +3,10 @@ import csv
 from pathlib import Path
 import subprocess
 
-from accept import EXE, ROOT, collect_w4_diagnostics, parse_metrics
+from accept import ROOT, collect_w4_diagnostics, parse_metrics
 
 
+EXE = str(Path(ROOT) / "page_experiment.exe")
 OUT = Path(ROOT) / "log" / "page-comparison"
 FIELDS = "completed mem_acc pf swap_in swap_out mem_cyc irq_cyc idle_cyc total_cycles avg_tat max_wtat au_mmu_calls leak_f leak_l leak_d".split()
 
@@ -36,6 +37,8 @@ def run(name, args, policy, trial):
 
 
 def main():
+    if not Path(EXE).is_file():
+        raise SystemExit("Build the page_experiment target in CLion first.")
     OUT.mkdir(parents=True, exist_ok=True)
     cases = {"W2": ["--workload", "workloads/w2_vm_swap.wk"], "W4": ["--case", "0"]}
     # Three frames: preload one dirty and two clean pages, then force eviction.

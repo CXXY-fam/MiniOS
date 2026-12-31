@@ -10,6 +10,7 @@ namespace minios {
 struct DiskRequest {
     int pid;
     int track;
+    int queued_at = 0;  // 入队时本盘已完成的请求数。
     bool is_swap;
     int swap_page;
     bool is_write;
