@@ -347,3 +347,7 @@ g++ -std=c++11 -static tests/asid_replay.cpp -o build/asid_replay.exe
 W1～W3 自检 60/60，W4 参考 100/100。tests 下 9 个 wk 都完成且资源归零，disk_io 36→42，其余总周期不变。page_retry 缺页 3、写回 1；paging_deadlock 检测并恢复 1 次。blocks 的超额分配警告符合预期。教师 T1～T4 未运行。
 
 同步 `0e057e2` 后重新构建：基础 60/60，W4 439 周期、IRQ 189。13 个 wk 全部完成且零泄漏，SSD 写突发 101 周期、IRQ 69，读突发 100、混合 104，disk_io 仍为 42。24 组混合与 20 组交叉的 T/R/W 均值分别为 438.75/234.878/41.32 和 524.65/290.574/55.275，包含其他分支的改动。
+
+## 2026-12-31 · 组长复核
+
+[窗口筛选与独立验证](docs/final/README.md) · [120 组结果](docs/final/io-review.csv)。原始记录位于各工作副本 log/io-review-500，保留本地。

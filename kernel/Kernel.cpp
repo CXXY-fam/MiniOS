@@ -10,7 +10,8 @@
 #define MINIOS_IRQ_BURST_GAP_TICKS 2
 #endif
 #ifndef MINIOS_IRQ_DYNAMIC_WINDOW
-#define MINIOS_IRQ_DYNAMIC_WINDOW 5
+// 双盘并行时用 4 周期窗口，缩短等待下一批完成中断的时间。
+#define MINIOS_IRQ_DYNAMIC_WINDOW 4
 #endif
 #ifndef MINIOS_IRQ_BURST_WINDOW
 #define MINIOS_IRQ_BURST_WINDOW 4
@@ -286,7 +287,7 @@ void Kernel::CheckDeadlockNow() {
 
 void Kernel::StepTick() {
     AdmitArrivals();
-    // 两块盘并行工作时才开始合并中断。连续空闲一段时间后再关闭，
+    // 双盘并行或单盘连续出现密集中断时开启合并。连续空闲一段时间后再关闭，
     // 避免一次短暂的队列空隙触发两次昂贵的窗口重配。
     if (HwHal::IsReady() && HwHal::Get().irq_set_coalesce_ex) {
         const int quietTicks = MINIOS_IRQ_QUIET_TICKS;
