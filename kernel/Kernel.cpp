@@ -3,6 +3,12 @@
 #include <iostream>
 #include <algorithm>
 
+#ifndef MINIOS_IRQ_BURST_COUNT
+#define MINIOS_IRQ_BURST_COUNT 4
+#endif
+#ifndef MINIOS_IRQ_BURST_GAP_TICKS
+#define MINIOS_IRQ_BURST_GAP_TICKS 2
+#endif
 #ifndef MINIOS_IRQ_DYNAMIC_WINDOW
 #define MINIOS_IRQ_DYNAMIC_WINDOW 4
 #endif
@@ -53,7 +59,20 @@ Kernel::~Kernel() {
 }
 
 void Kernel::OnHardwareIrqCycles(int cycles) {
-    if (cycles > 0) irq_stall_cycles_ += cycles;
+    if (cycles <= 0) return;
+    if (!coalescing_ && MINIOS_IRQ_BURST_GAP_TICKS > 0 && MINIOS_IRQ_BURST_COUNT > 0) {
+        int gap = (last_irq_tick_ >= 0) ? (current_tick_ - last_irq_tick_) : -1;
+        if (gap >= 0 && gap <= MINIOS_IRQ_BURST_GAP_TICKS) {
+            irq_dense_streak_++;
+        } else {
+            irq_dense_streak_ = 1;
+        }
+        if (irq_dense_streak_ >= MINIOS_IRQ_BURST_COUNT) {
+            pending_irq_burst_ = true;
+        }
+        last_irq_tick_ = current_tick_;
+    }
+    irq_stall_cycles_ += cycles;
 }
 
 void Kernel::OnProcessTerminated(int pid) {
@@ -271,12 +290,14 @@ void Kernel::StepTick() {
         const int quietTicks = MINIOS_IRQ_QUIET_TICKS;
         bool busy = disk_mgr_->HasActiveDiskIO();
         if (busy) last_disk_tick_ = current_tick_;
-        bool enable = disk_mgr_->IsDiskBusy(0) && disk_mgr_->IsDiskBusy(1);
+        bool both_disks_busy = disk_mgr_->IsDiskBusy(0) && disk_mgr_->IsDiskBusy(1);
+        bool enable = both_disks_busy || pending_irq_burst_;
+        pending_irq_burst_ = false;
         if ((!coalescing_ && enable) ||
             (coalescing_ && current_tick_ - last_disk_tick_ >= quietTicks)) {
             coalescing_ = !coalescing_;
             int cost = HwHal::Get().irq_set_coalesce_ex(coalescing_ ? window : 0, current_tick_);
-            OnHardwareIrqCycles(cost);
+            if (cost > 0) irq_stall_cycles_ += cost;
         }
     }
 

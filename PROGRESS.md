@@ -1,6 +1,6 @@
 # 当前进度
 
-更新于 2027-01-01 · Day 5
+更新于 2026-12-31 · 教师反馈返修
 
 ## 已完成
 
@@ -79,6 +79,12 @@
 - 验收基线为最新 `main da5aabd`（PR #32、#34、#35 已合并）。重新运行 `tools/accept.py`：W1～W3 基础 **60/60**、所有泄漏为 0；W4 正确性通过，**448 周期、平均周转 119.39、最大带权周转 17.47、IRQ 204、参考分 100/100**。
 - W1 单测 25 周期、4 进程、Det=1/Rec=1；W3 62 周期、4 进程、设备/磁盘通过；device_locks 18 周期、paging_deadlock 40 周期均 Det=1/Rec=1、零泄漏；blocks/disk_io/irq_sparse/irq_dual 为 5/36/38/77 周期且零泄漏。
 - `device_manager`、`deadlock_demo`、`memory_paging`、`disk_queue` 单测全部通过；`tests/deadlock_demo.cpp` 演示等待环 `[2,3]`、victim=3、恢复后无环、唤醒 1 次、最终锁归零。验收文档见 [成员 D 第五天验收](docs/day05/acceptance.md) 与 [D05](EXPERIMENTS.md)；个人 AM/PM 日志和独立报告保留本地，未提交。
+
+## 教师反馈返修 · D 中断密度优化
+
+- 教师打回报告确认基础 W1～W3 60/60、零泄漏；T1～T4 优化效能 27/100、折合 10/30，诊断提示中断服务总开销偏高、SSD GC 频繁、部分用例长尾劣化。成员 D 的设备和死锁功能没有基础扣分。
+- 基于最新 `main 00585da`（组长 PR #37 已恢复只读 `main.cpp`），在原有 ASID + 双盘同时忙窗口 4 + 空闲 32 关闭策略上增加密集中断触发：连续 4 次中断间隔不超过 2 周期才开启窗口 4；默认 `MINIOS_IRQ_BURST_COUNT=4`、`MINIOS_IRQ_BURST_GAP_TICKS=2`，可用宏设为 0 回退。
+- 默认编译验证：W1～W3 **60/60**、零泄漏；W4 448 周期、平均周转 119.39、最大带权 17.47、参考分 100/100。合成 SSD 写突发 112→101 周期、IRQ 80→69，HDD/稀疏/双盘/disk_io/SSD 读/混合/W3 均不退化；device_locks/paging_deadlock 仍 Det=1/Rec=1。详见 [D06](EXPERIMENTS.md) 与 [密集中断返修说明](docs/day04/irq_density_rework.md)，需组长用教师端 T1～T4 复评。
 ## 下一步
 
 等待 B 的探测源码和组员优化提交，合并前复跑功能与性能对照。按半天提交原始日志，教师端结果待补。

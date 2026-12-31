@@ -1,0 +1,216 @@
+=== baseline: W4 ===
+================ WORKLOAD SUMMARY ================
+[BENCH] Workload=W4_practice
+[BENCH] TotalTicks=448 CompletedProcs=18 AvgTurnaround=119.39 MaxWeightedTurnaround=17.47
+[BENCH] MemAccesses=68 PageFaults=4 FaultRate=5.9% SwapOut=0 SwapIn=4
+[BENCH] TotalDiskSeek=1938 DeadlocksDetected=0 DeadlocksRecovered=0
+[BENCH] CycleBreakdown: ExecCycles=184 MemStallCycles=17 IrqCycles=204 IdleIoCycles=43
+[BENCH] HwPhysics: TLBMissRate=6.2% DRAMConflicts=0 SSDGcStalls=5 ThermalThrottles=0 IrqOverhead=200 IrqReconfCycles=4
+[BENCH] HalAudit: MmuCalls=64 MmuStall=17 DiskCalls=56 IrqTotal=204 HalTicks=448 MinProcs=17 MinMmu=64 MinDisk=52 MinExec=176
+[BENCH] HalAcct: Spawned=18 Exited=18 AvgTat=119.39 MaxWTat=17.47 SumSvc=184
+[BENCH] Leaks: Frames=0 Locks=0 DiskBlocks=0
+==================================================
+
+=== baseline: SSD read burst ===
+================ WORKLOAD SUMMARY ================
+[BENCH] Workload=log/opt-d/irq_ssd_burst.wk
+[BENCH] TotalTicks=100 CompletedProcs=4 AvgTurnaround=97.50 MaxWeightedTurnaround=19.80
+[BENCH] MemAccesses=0 PageFaults=0 FaultRate=0.0% SwapOut=0 SwapIn=0
+[BENCH] TotalDiskSeek=560 DeadlocksDetected=0 DeadlocksRecovered=0
+[BENCH] CycleBreakdown: ExecCycles=20 MemStallCycles=0 IrqCycles=80 IdleIoCycles=0
+[BENCH] HwPhysics: TLBMissRate=0.0% DRAMConflicts=0 SSDGcStalls=0 ThermalThrottles=0 IrqOverhead=80 IrqReconfCycles=0
+[BENCH] HalAudit: MmuCalls=0 MmuStall=0 DiskCalls=16 IrqTotal=80 HalTicks=100 MinProcs=0 MinMmu=0 MinDisk=0 MinExec=0
+[BENCH] HalAcct: Spawned=4 Exited=4 AvgTat=97.50 MaxWTat=19.80 SumSvc=20
+[BENCH] Leaks: Frames=0 Locks=0 DiskBlocks=0
+==================================================
+
+=== baseline: SSD write burst ===
+================ WORKLOAD SUMMARY ================
+[BENCH] Workload=log/opt-d/irq_ssd_write_burst.wk
+[BENCH] TotalTicks=112 CompletedProcs=4 AvgTurnaround=105.25 MaxWeightedTurnaround=22.20
+[BENCH] MemAccesses=0 PageFaults=0 FaultRate=0.0% SwapOut=0 SwapIn=0
+[BENCH] TotalDiskSeek=490 DeadlocksDetected=0 DeadlocksRecovered=0
+[BENCH] CycleBreakdown: ExecCycles=20 MemStallCycles=0 IrqCycles=80 IdleIoCycles=12
+[BENCH] HwPhysics: TLBMissRate=0.0% DRAMConflicts=0 SSDGcStalls=2 ThermalThrottles=0 IrqOverhead=80 IrqReconfCycles=0
+[BENCH] HalAudit: MmuCalls=0 MmuStall=0 DiskCalls=16 IrqTotal=80 HalTicks=112 MinProcs=0 MinMmu=0 MinDisk=0 MinExec=0
+[BENCH] HalAcct: Spawned=4 Exited=4 AvgTat=105.25 MaxWTat=22.20 SumSvc=20
+[BENCH] Leaks: Frames=0 Locks=0 DiskBlocks=0
+==================================================
+
+=== G2K2: SSD read/write/mix ===
+================ WORKLOAD SUMMARY ================
+[BENCH] Workload=log/opt-d/irq_ssd_burst.wk
+[BENCH] TotalTicks=81 CompletedProcs=4 AvgTurnaround=73.00 MaxWeightedTurnaround=16.00
+[BENCH] MemAccesses=0 PageFaults=0 FaultRate=0.0% SwapOut=0 SwapIn=0
+[BENCH] TotalDiskSeek=470 DeadlocksDetected=0 DeadlocksRecovered=0
+[BENCH] CycleBreakdown: ExecCycles=20 MemStallCycles=0 IrqCycles=59 IdleIoCycles=2
+[BENCH] HwPhysics: TLBMissRate=0.0% DRAMConflicts=0 SSDGcStalls=0 ThermalThrottles=0 IrqOverhead=55 IrqReconfCycles=4
+[BENCH] HalAudit: MmuCalls=0 MmuStall=0 DiskCalls=16 IrqTotal=59 HalTicks=81 MinProcs=0 MinMmu=0 MinDisk=0 MinExec=0
+[BENCH] HalAcct: Spawned=4 Exited=4 AvgTat=73.00 MaxWTat=16.00 SumSvc=20
+[BENCH] Leaks: Frames=0 Locks=0 DiskBlocks=0
+==================================================
+
+================ WORKLOAD SUMMARY ================
+[BENCH] Workload=log/opt-d/irq_ssd_write_burst.wk
+[BENCH] TotalTicks=154 CompletedProcs=4 AvgTurnaround=132.25 MaxWeightedTurnaround=30.60
+[BENCH] MemAccesses=0 PageFaults=0 FaultRate=0.0% SwapOut=0 SwapIn=0
+[BENCH] TotalDiskSeek=470 DeadlocksDetected=0 DeadlocksRecovered=0
+[BENCH] CycleBreakdown: ExecCycles=20 MemStallCycles=0 IrqCycles=79 IdleIoCycles=55
+[BENCH] HwPhysics: TLBMissRate=0.0% DRAMConflicts=0 SSDGcStalls=2 ThermalThrottles=1 IrqOverhead=75 IrqReconfCycles=4
+[BENCH] HalAudit: MmuCalls=0 MmuStall=0 DiskCalls=16 IrqTotal=79 HalTicks=154 MinProcs=0 MinMmu=0 MinDisk=0 MinExec=0
+[BENCH] HalAcct: Spawned=4 Exited=4 AvgTat=132.25 MaxWTat=30.60 SumSvc=20
+[BENCH] Leaks: Frames=0 Locks=0 DiskBlocks=0
+==================================================
+
+================ WORKLOAD SUMMARY ================
+[BENCH] Workload=log/opt-d/irq_ssd_mix.wk
+[BENCH] TotalTicks=89 CompletedProcs=4 AvgTurnaround=76.50 MaxWeightedTurnaround=17.60
+[BENCH] MemAccesses=0 PageFaults=0 FaultRate=0.0% SwapOut=0 SwapIn=0
+[BENCH] TotalDiskSeek=470 DeadlocksDetected=0 DeadlocksRecovered=0
+[BENCH] CycleBreakdown: ExecCycles=20 MemStallCycles=0 IrqCycles=59 IdleIoCycles=10
+[BENCH] HwPhysics: TLBMissRate=0.0% DRAMConflicts=0 SSDGcStalls=1 ThermalThrottles=0 IrqOverhead=55 IrqReconfCycles=4
+[BENCH] HalAudit: MmuCalls=0 MmuStall=0 DiskCalls=16 IrqTotal=59 HalTicks=89 MinProcs=0 MinMmu=0 MinDisk=0 MinExec=0
+[BENCH] HalAcct: Spawned=4 Exited=4 AvgTat=76.50 MaxWTat=17.60 SumSvc=20
+[BENCH] Leaks: Frames=0 Locks=0 DiskBlocks=0
+==================================================
+
+=== G2K4: W4 and proxies ===
+================ WORKLOAD SUMMARY ================
+[BENCH] Workload=W4_practice
+[BENCH] TotalTicks=448 CompletedProcs=18 AvgTurnaround=119.39 MaxWeightedTurnaround=17.47
+[BENCH] MemAccesses=68 PageFaults=4 FaultRate=5.9% SwapOut=0 SwapIn=4
+[BENCH] TotalDiskSeek=1938 DeadlocksDetected=0 DeadlocksRecovered=0
+[BENCH] CycleBreakdown: ExecCycles=184 MemStallCycles=17 IrqCycles=204 IdleIoCycles=43
+[BENCH] HwPhysics: TLBMissRate=6.2% DRAMConflicts=0 SSDGcStalls=5 ThermalThrottles=0 IrqOverhead=200 IrqReconfCycles=4
+[BENCH] HalAudit: MmuCalls=64 MmuStall=17 DiskCalls=56 IrqTotal=204 HalTicks=448 MinProcs=17 MinMmu=64 MinDisk=52 MinExec=176
+[BENCH] HalAcct: Spawned=18 Exited=18 AvgTat=119.39 MaxWTat=17.47 SumSvc=184
+[BENCH] Leaks: Frames=0 Locks=0 DiskBlocks=0
+==================================================
+
+================ WORKLOAD SUMMARY ================
+[BENCH] Workload=log/opt-d/irq_ssd_burst.wk
+[BENCH] TotalTicks=100 CompletedProcs=4 AvgTurnaround=97.50 MaxWeightedTurnaround=19.80
+[BENCH] MemAccesses=0 PageFaults=0 FaultRate=0.0% SwapOut=0 SwapIn=0
+[BENCH] TotalDiskSeek=560 DeadlocksDetected=0 DeadlocksRecovered=0
+[BENCH] CycleBreakdown: ExecCycles=20 MemStallCycles=0 IrqCycles=80 IdleIoCycles=0
+[BENCH] HwPhysics: TLBMissRate=0.0% DRAMConflicts=0 SSDGcStalls=0 ThermalThrottles=0 IrqOverhead=80 IrqReconfCycles=0
+[BENCH] HalAudit: MmuCalls=0 MmuStall=0 DiskCalls=16 IrqTotal=80 HalTicks=100 MinProcs=0 MinMmu=0 MinDisk=0 MinExec=0
+[BENCH] HalAcct: Spawned=4 Exited=4 AvgTat=97.50 MaxWTat=19.80 SumSvc=20
+[BENCH] Leaks: Frames=0 Locks=0 DiskBlocks=0
+==================================================
+
+================ WORKLOAD SUMMARY ================
+[BENCH] Workload=log/opt-d/irq_ssd_write_burst.wk
+[BENCH] TotalTicks=101 CompletedProcs=4 AvgTurnaround=93.00 MaxWeightedTurnaround=20.00
+[BENCH] MemAccesses=0 PageFaults=0 FaultRate=0.0% SwapOut=0 SwapIn=0
+[BENCH] TotalDiskSeek=490 DeadlocksDetected=0 DeadlocksRecovered=0
+[BENCH] CycleBreakdown: ExecCycles=20 MemStallCycles=0 IrqCycles=69 IdleIoCycles=12
+[BENCH] HwPhysics: TLBMissRate=0.0% DRAMConflicts=0 SSDGcStalls=2 ThermalThrottles=0 IrqOverhead=65 IrqReconfCycles=4
+[BENCH] HalAudit: MmuCalls=0 MmuStall=0 DiskCalls=16 IrqTotal=69 HalTicks=101 MinProcs=0 MinMmu=0 MinDisk=0 MinExec=0
+[BENCH] HalAcct: Spawned=4 Exited=4 AvgTat=93.00 MaxWTat=20.00 SumSvc=20
+[BENCH] Leaks: Frames=0 Locks=0 DiskBlocks=0
+==================================================
+
+================ WORKLOAD SUMMARY ================
+[BENCH] Workload=log/opt-d/irq_ssd_mix.wk
+[BENCH] TotalTicks=104 CompletedProcs=4 AvgTurnaround=96.75 MaxWeightedTurnaround=20.60
+[BENCH] MemAccesses=0 PageFaults=0 FaultRate=0.0% SwapOut=0 SwapIn=0
+[BENCH] TotalDiskSeek=500 DeadlocksDetected=0 DeadlocksRecovered=0
+[BENCH] CycleBreakdown: ExecCycles=20 MemStallCycles=0 IrqCycles=80 IdleIoCycles=4
+[BENCH] HwPhysics: TLBMissRate=0.0% DRAMConflicts=0 SSDGcStalls=1 ThermalThrottles=0 IrqOverhead=80 IrqReconfCycles=0
+[BENCH] HalAudit: MmuCalls=0 MmuStall=0 DiskCalls=16 IrqTotal=80 HalTicks=104 MinProcs=0 MinMmu=0 MinDisk=0 MinExec=0
+[BENCH] HalAcct: Spawned=4 Exited=4 AvgTat=96.75 MaxWTat=20.60 SumSvc=20
+[BENCH] Leaks: Frames=0 Locks=0 DiskBlocks=0
+==================================================
+
+================ WORKLOAD SUMMARY ================
+[BENCH] Workload=tests/irq_single_burst.wk
+[BENCH] TotalTicks=110 CompletedProcs=4 AvgTurnaround=98.25 MaxWeightedTurnaround=21.80
+[BENCH] MemAccesses=0 PageFaults=0 FaultRate=0.0% SwapOut=0 SwapIn=0
+[BENCH] TotalDiskSeek=525 DeadlocksDetected=0 DeadlocksRecovered=0
+[BENCH] CycleBreakdown: ExecCycles=20 MemStallCycles=0 IrqCycles=80 IdleIoCycles=10
+[BENCH] HwPhysics: TLBMissRate=0.0% DRAMConflicts=0 SSDGcStalls=0 ThermalThrottles=0 IrqOverhead=80 IrqReconfCycles=0
+[BENCH] HalAudit: MmuCalls=0 MmuStall=0 DiskCalls=16 IrqTotal=80 HalTicks=110 MinProcs=0 MinMmu=0 MinDisk=0 MinExec=0
+[BENCH] HalAcct: Spawned=4 Exited=4 AvgTat=98.25 MaxWTat=21.80 SumSvc=20
+[BENCH] Leaks: Frames=0 Locks=0 DiskBlocks=0
+==================================================
+
+================ WORKLOAD SUMMARY ================
+[BENCH] Workload=tests/irq_sparse.wk
+[BENCH] TotalTicks=38 CompletedProcs=1 AvgTurnaround=37.00 MaxWeightedTurnaround=1.61
+[BENCH] MemAccesses=0 PageFaults=0 FaultRate=0.0% SwapOut=0 SwapIn=0
+[BENCH] TotalDiskSeek=20 DeadlocksDetected=0 DeadlocksRecovered=0
+[BENCH] CycleBreakdown: ExecCycles=23 MemStallCycles=0 IrqCycles=10 IdleIoCycles=5
+[BENCH] HwPhysics: TLBMissRate=0.0% DRAMConflicts=0 SSDGcStalls=0 ThermalThrottles=0 IrqOverhead=10 IrqReconfCycles=0
+[BENCH] HalAudit: MmuCalls=0 MmuStall=0 DiskCalls=2 IrqTotal=10 HalTicks=38 MinProcs=0 MinMmu=0 MinDisk=0 MinExec=0
+[BENCH] HalAcct: Spawned=1 Exited=1 AvgTat=37.00 MaxWTat=1.61 SumSvc=23
+[BENCH] Leaks: Frames=0 Locks=0 DiskBlocks=0
+==================================================
+
+================ WORKLOAD SUMMARY ================
+[BENCH] Workload=tests/irq_dual.wk
+[BENCH] TotalTicks=77 CompletedProcs=2 AvgTurnaround=43.50 MaxWeightedTurnaround=5.50
+[BENCH] MemAccesses=0 PageFaults=0 FaultRate=0.0% SwapOut=0 SwapIn=0
+[BENCH] TotalDiskSeek=210 DeadlocksDetected=0 DeadlocksRecovered=0
+[BENCH] CycleBreakdown: ExecCycles=59 MemStallCycles=0 IrqCycles=18 IdleIoCycles=0
+[BENCH] HwPhysics: TLBMissRate=0.0% DRAMConflicts=0 SSDGcStalls=0 ThermalThrottles=0 IrqOverhead=10 IrqReconfCycles=8
+[BENCH] HalAudit: MmuCalls=0 MmuStall=0 DiskCalls=2 IrqTotal=18 HalTicks=77 MinProcs=0 MinMmu=0 MinDisk=0 MinExec=0
+[BENCH] HalAcct: Spawned=2 Exited=2 AvgTat=43.50 MaxWTat=5.50 SumSvc=59
+[BENCH] Leaks: Frames=0 Locks=0 DiskBlocks=0
+==================================================
+
+================ WORKLOAD SUMMARY ================
+[BENCH] Workload=tests/disk_io.wk
+[BENCH] TotalTicks=36 CompletedProcs=4 AvgTurnaround=21.75 MaxWeightedTurnaround=17.50
+[BENCH] MemAccesses=0 PageFaults=0 FaultRate=0.0% SwapOut=0 SwapIn=0
+[BENCH] TotalDiskSeek=180 DeadlocksDetected=0 DeadlocksRecovered=0
+[BENCH] CycleBreakdown: ExecCycles=8 MemStallCycles=0 IrqCycles=19 IdleIoCycles=9
+[BENCH] HwPhysics: TLBMissRate=0.0% DRAMConflicts=0 SSDGcStalls=0 ThermalThrottles=0 IrqOverhead=15 IrqReconfCycles=4
+[BENCH] HalAudit: MmuCalls=0 MmuStall=0 DiskCalls=4 IrqTotal=19 HalTicks=36 MinProcs=0 MinMmu=0 MinDisk=0 MinExec=0
+[BENCH] HalAcct: Spawned=4 Exited=4 AvgTat=21.75 MaxWTat=17.50 SumSvc=8
+[BENCH] Leaks: Frames=0 Locks=0 DiskBlocks=0
+==================================================
+
+================ WORKLOAD SUMMARY ================
+[BENCH] Workload=workloads/w3_dev_disk.wk
+[BENCH] TotalTicks=62 CompletedProcs=4 AvgTurnaround=46.00 MaxWeightedTurnaround=15.00
+[BENCH] MemAccesses=0 PageFaults=0 FaultRate=0.0% SwapOut=0 SwapIn=0
+[BENCH] TotalDiskSeek=235 DeadlocksDetected=0 DeadlocksRecovered=0
+[BENCH] CycleBreakdown: ExecCycles=21 MemStallCycles=0 IrqCycles=39 IdleIoCycles=2
+[BENCH] HwPhysics: TLBMissRate=0.0% DRAMConflicts=0 SSDGcStalls=0 ThermalThrottles=0 IrqOverhead=35 IrqReconfCycles=4
+[BENCH] HalAudit: MmuCalls=0 MmuStall=0 DiskCalls=8 IrqTotal=39 HalTicks=62 MinProcs=0 MinMmu=0 MinDisk=0 MinExec=0
+[BENCH] HalAcct: Spawned=4 Exited=4 AvgTat=46.00 MaxWTat=15.00 SumSvc=21
+[BENCH] Leaks: Frames=0 Locks=0 DiskBlocks=0
+==================================================
+
+=== Final default accept ===
+==================================================================
+  MiniOS 学生自检报告（一）：基础功能校验 W1~W3（满分 60 分）
+==================================================================
+[PASS] W1-进程创建与fork/wait调度       8 /  8  (Comp=4, Cycles=25, Skip=0)
+[PASS] W1-死锁检测与自动恢复              6 /  6  (Det=1, Rec=1)
+[PASS] W1-进程退出零资源泄漏              6 /  6  (Leaks=0/0/0)
+[PASS] W2-缺页中断捕获与指令重执           10 / 10  (Acc=22, PF=9, Comp=2)
+[PASS] W2-脏页换出与对换区换入             6 /  6  (Out=1, In=9)
+[PASS] W2-虚拟内存零页框泄漏              4 /  4  (Leaks=0/0/0)
+[PASS] W3-设备互斥与磁盘I/O调度          12 / 12  (Comp=4, Seek=235, Skip=0)
+[PASS] W3-磁盘块位示图零泄漏              8 /  8  (Leaks=0/0/0)
+------------------------------------------------------------------
+基础功能汇总: PASS=8, FAIL=0 | 自检得分: 60 / 60
+
+==================================================================
+  MiniOS 学生自检报告（二）：公开综合负载 W4 性能剖析
+==================================================================
+  总完成时间 T_W4          :  448 周期  (教材基准: 624, 改善 +28.2%)
+  平均周转时间 R_W4        : 119.39 周期 (教材基准: 188.50, 改善 +36.7%)
+  最大带权周转时间 W_W4    :  17.47 倍   (教材基准: 45.33, 改善 +61.5%)
+  ------------------ 物理时钟周期构成剖析 ------------------
+  有效指令执行 (Exec)      :  184 ( 41.1%)
+  访存硬件停顿 (Mem)       :   17 (  3.8%)  [TLB缺失率=6.2%, DRAM行冲突=0]
+  中断服务占用 (IRQ)       :  204 ( 45.5%)  [中断窗口重配开销=4]
+  I/O等待空闲  (Idle)      :   43 (  9.6%)  [磁盘寻道=1938, GC停顿=5, 热节流=0]
+------------------------------------------------------------------
+  W4 公开负载参考效能分: 100 / 100  （综合提速比 p_W4 = +38.2%）
+  说明：W4 参考分仅用于日常调优参考，不计入最终成绩；
+        最终验收将在教师端四组不同硬件工况 T1~T4 上采用相同公式统一评测。
+==================================================================

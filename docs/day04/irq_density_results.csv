@@ -1,0 +1,6 @@
+configuration,w4_ticks,w4_avg,w4_wtat,w4_irq,ssd_read_ticks,ssd_write_ticks,ssd_mix_ticks,hdd_burst_ticks,irq_sparse_ticks,irq_dual_ticks,disk_io_ticks,w3_ticks,decision
+baseline,448,119.39,17.47,204,100,112,104,110,38,77,36,62,reference
+G2K2,448,119.39,17.47,204,81,154,89,110,38,77,36,62,reject_write_regression
+G2K3,448,119.39,17.47,204,100,96,108,110,38,77,36,62,reject_mix_regression
+G2K4,448,119.39,17.47,204,100,101,104,110,38,77,36,62,selected
+G2K5,448,119.39,17.47,204,100,112,104,110,38,77,36,62,no_effect
