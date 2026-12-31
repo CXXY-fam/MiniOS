@@ -18,8 +18,7 @@ if(MINGW)
     add_link_options(-static)
 endif()
 
-add_executable(MiniOS
-    main.cpp
+set(MINIOS_CORE
     common/KernelRuntime.cpp
     proc/PCB.cpp
     proc/ProcessManager.cpp
@@ -29,5 +28,11 @@ add_executable(MiniOS
     kernel/WorkloadLoader.cpp
     kernel/Kernel.cpp
 )
+add_executable(MiniOS main.cpp ${MINIOS_CORE})
+
+# Only the optional page-policy experiment accepts --page-policy.
+add_executable(page_experiment EXCLUDE_FROM_ALL tests/page_experiment.cpp ${MINIOS_CORE})
+target_include_directories(page_experiment PRIVATE "${CMAKE_SOURCE_DIR}")
+
 add_executable(hw_probe_demo probe/hw_probe_demo.cpp)
 add_executable(apic_probe probe/apic_probe.cpp)

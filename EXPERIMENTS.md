@@ -309,3 +309,11 @@ g++ -std=c++11 -static tests/asid_replay.cpp -o build/asid_replay.exe
 |`tests/irq_dual.wk`|77 周期|0/0/0|
 
 `device_manager_test`、`deadlock_demo`、`memory_paging_test`、`disk_queue_test` 均通过。`deadlock_demo` 输出显示等待环 `[2,3]`、victim=3、恢复后无环、锁数量从 2 降至 0、唤醒回调 1 次且无重复唤醒。完整原始证据见 [第五天验收文档](docs/day05/acceptance.md)、`raw.txt` 与 `acceptance.csv`；个人报告、Word 日志和 AM/PM 运行附件保留本地。
+
+## 2026-12-31 · 组长复测
+
+恢复课程原始 main.cpp。页面策略对照单独使用 CLion 的 page_experiment 构建目标，编译后从项目根目录运行 python tools/compare_pages.py。默认 MiniOS 不再接受实验参数。
+
+磁盘 0 未完成请求至少 3 个且盘 1 空闲时，只将读缺页分流。SSTF 队首等待 8 次完成事件后优先服务。CLion MinGW 13.1 Debug 的磁盘队列测试通过，W1～W3 为 60/60，W4 为 448 周期、119.39、17.47，参考分 100。页面对照 24 次通过。
+
+50 组自建负载（读、磁盘、混合、写、SSD 各 10 组）逐项匹配复测版。平均总周期 363.48 → 350.08，平均周转 228.218 → 218.556，最大带权周转均值 42.353 → 38.859。27 组更快，20 组不变，3 组较慢。平均 GC 和节流未下降。原始输入和输出保留在本地组长复测目录 raw/fresh_base 与 raw/fresh_final。教师端 T1～T4 尚未复评。
