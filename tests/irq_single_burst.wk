@@ -1,0 +1,34 @@
+# Sustained single-disk burst proxy for T1-T4 interrupt coalescing experiments.
+CONFIG 16384 4096 2 0 0 0
+
+PROC burstA 0 0
+  DISK_R 0 20
+  DISK_R 0 80
+  DISK_W 0 30
+  DISK_R 0 120
+  EXIT
+ENDPROC
+
+PROC burstB 0 0
+  DISK_W 0 40
+  DISK_R 0 100
+  DISK_R 0 15
+  DISK_W 0 70
+  EXIT
+ENDPROC
+
+PROC burstC 0 0
+  DISK_R 0 55
+  DISK_W 0 130
+  DISK_R 0 25
+  DISK_R 0 90
+  EXIT
+ENDPROC
+
+PROC burstD 0 0
+  DISK_W 0 10
+  DISK_R 0 60
+  DISK_W 0 110
+  DISK_R 0 35
+  EXIT
+ENDPROC
