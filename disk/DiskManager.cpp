@@ -222,10 +222,10 @@ bool DiskManager::RequestSwapIn(int pid, int page_no, bool is_write) {
     if (disks_.empty()) return false;
     // 保留原有换页磁道映射。普通 DISK_R 和 DISK_W 仍使用指令指定的盘号。
     int swap_track = 150 + ((pid * 7 + page_no * 5) % 48);
-    // 队列长度包括正在服务的请求。机械盘已有至少两项排队时，
-    // 让空闲的固态盘分担读缺页。写缺页仍走原盘，避免给固态盘增加写入。
+    // 机械盘忙时让空闲的固态盘并行处理读缺页，不在固态盘追加排队。
+    // 写缺页仍走原盘，避免增加固态盘写入和垃圾回收。
     const bool offload = !is_write && disks_.size() > 1 &&
-                         disks_[0]->GetQueueLength() >= 3 && disks_[1]->IsIdle();
+                         !disks_[0]->IsIdle() && disks_[1]->IsIdle();
     disks_[offload ? 1 : 0]->SubmitRequest(DiskRequest(pid, swap_track, true, page_no, is_write));
     if (callbacks_) callbacks_->OnProcessBlocked(pid, STATE_BLOCKED_PF);
     return true;

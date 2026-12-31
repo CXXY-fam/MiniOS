@@ -4,7 +4,7 @@
 #include <algorithm>
 
 #ifndef MINIOS_IRQ_DYNAMIC_WINDOW
-#define MINIOS_IRQ_DYNAMIC_WINDOW 4
+#define MINIOS_IRQ_DYNAMIC_WINDOW 5
 #endif
 #ifndef MINIOS_IRQ_QUIET_TICKS
 #define MINIOS_IRQ_QUIET_TICKS 32

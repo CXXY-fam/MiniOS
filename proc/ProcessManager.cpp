@@ -268,7 +268,11 @@ void ProcessManager::ApplyAging(int current_tick) {
              it != ready_queues_[lvl].end(); ++it) {
             PCB* p = GetPCB(*it);
             if (!p || p->GetState() != STATE_READY) continue;
-            if (current_tick - p->GetLastReadyTick() >= MINIOS_AGE_THRESHOLD_OVERRIDE) {
+            // 尚未执行过的进程提前获得首次调度机会，已运行进程沿用原老化阈值。
+            const int waited = current_tick - p->GetLastReadyTick();
+            const int firstRunThreshold = 48;
+            if (waited >= MINIOS_AGE_THRESHOLD_OVERRIDE ||
+                (p->GetServiceTicks() == 0 && waited >= firstRunThreshold)) {
                 promote.push_back(*it);
             }
         }
