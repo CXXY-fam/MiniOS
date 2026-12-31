@@ -44,6 +44,9 @@ private:
     bool verbose_;
     int current_tick_;
     int last_disk_tick_ = 0;
+    int last_irq_tick_ = -1000000;
+    int irq_dense_streak_ = 0;
+    bool pending_irq_burst_ = false;
     bool coalescing_ = false;
     int deadlocks_detected_;
     int deadlocks_recovered_;
