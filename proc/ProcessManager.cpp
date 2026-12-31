@@ -303,7 +303,11 @@ void ProcessManager::ApplyAging(int current_tick) {
             int remain = static_cast<int>(p->GetCode().size()) - static_cast<int>(p->GetPC());
             if (remain <= MINIOS_SHORT_AGE_MAX_REMAIN) threshold = MINIOS_SHORT_AGE_THRESHOLD;
 #endif
-            if (current_tick - p->GetLastReadyTick() >= threshold) {
+            // 尚未执行过的进程提前获得首次调度机会，已运行进程沿用原老化阈值。
+            const int waited = current_tick - p->GetLastReadyTick();
+            const int firstRunThreshold = 48;
+            if (waited >= threshold ||
+                (p->GetServiceTicks() == 0 && waited >= firstRunThreshold)) {
                 promote.push_back(*it);
             }
         }
