@@ -1,0 +1,6 @@
+dynamic_window,total_ticks,avg_turnaround,max_weighted,irq_cycles,irq_reconf,sparse_ticks,dual_ticks,disk_io_ticks,ref_score
+2,478,137.56,20.94,239,4,38,77,32,100
+3,504,135.67,16.96,249,4,38,77,34,100
+4,478,131.17,16.59,234,4,38,77,36,100
+5,462,131.50,16.41,209,4,38,77,42,100
+6,633,155.56,21.92,318,4,38,81,50,93
