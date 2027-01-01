@@ -1,6 +1,6 @@
 # 当前进度
 
-更新于 2026-12-31 · Day 4
+更新于 2027-01-01 · Day 5
 
 ## 已完成
 
@@ -73,6 +73,12 @@
 - 基于组长 #33 的 ASID + 双盘忙窗口 4 + 空闲 32 关闭策略，增加 `MINIOS_IRQ_DYNAMIC_WINDOW`/`MINIOS_IRQ_QUIET_TICKS` 编译消融参数，默认值保持 4/32；未改写组长默认行为。
 - 空闲阈值 4～96 与动态窗口 2～6 的 W4/独立负载调参表明：阈值 4/8/16 重配过多，24～96 W4 同为 478；窗口 5 W4 总周期降到 462 但 disk_io 36→42、平均周转略差，窗口 2 disk_io 32 但 W4 长尾退化，窗口 6 明显回退。综合保留窗口 4、空闲 32。
 - 最终默认策略：W1～W3 60/60、零泄漏；W4 478 周期、平均周转 131.17、最大带权周转 16.59、参考分 100/100；W1/device_locks/paging_deadlock 均 Det=1/Rec=1、零泄漏。详见 [D04](EXPERIMENTS.md) 与 [动态中断调参文档](docs/day04/apic_tuning.md)。
+
+## Day 5 · 成员 D 最终验收
+
+- 验收基线为最新 `main da5aabd`（PR #32、#34、#35 已合并）。重新运行 `tools/accept.py`：W1～W3 基础 **60/60**、所有泄漏为 0；W4 正确性通过，**448 周期、平均周转 119.39、最大带权周转 17.47、IRQ 204、参考分 100/100**。
+- W1 单测 25 周期、4 进程、Det=1/Rec=1；W3 62 周期、4 进程、设备/磁盘通过；device_locks 18 周期、paging_deadlock 40 周期均 Det=1/Rec=1、零泄漏；blocks/disk_io/irq_sparse/irq_dual 为 5/36/38/77 周期且零泄漏。
+- `device_manager`、`deadlock_demo`、`memory_paging`、`disk_queue` 单测全部通过；`tests/deadlock_demo.cpp` 演示等待环 `[2,3]`、victim=3、恢复后无环、唤醒 1 次、最终锁归零。验收文档见 [成员 D 第五天验收](docs/day05/acceptance.md) 与 [D05](EXPERIMENTS.md)；个人 AM/PM 日志和独立报告保留本地，未提交。
 ## 下一步
 
 等待 B 的探测源码和组员优化提交，合并前复跑功能与性能对照。按半天提交原始日志，教师端结果待补。

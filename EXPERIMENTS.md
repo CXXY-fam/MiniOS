@@ -291,3 +291,21 @@ g++ -std=c++11 -static tests/asid_replay.cpp -o build/asid_replay.exe
 动态窗口（q=32）对照：w2=478/137.56/20.94，w3=504/135.67/16.96，w4=478/131.17/16.59，w5=462/131.50/16.41，w6=633/155.56/21.92。w5 的 W4 总周期略低，但 `disk_io` 36→42、平均周转和稀疏等待更差；w2 的 `disk_io` 32 最好但 W4 长尾退化；w6 明显回退。选择保留组长窗口 4。
 
 最终默认策略回归：W1/W2/W3 **60/60**、零泄漏；W4 **478 周期、平均周转 131.17、最大带权周转 16.59、IRQ 234、参考分 100/100**；W1 死锁 Det=1/Rec=1，`tests/device_locks.wk` 18 周期 Det=1/Rec=1，`tests/paging_deadlock.wk` 40 周期 Det=1/Rec=1，泄漏均 0/0/0。`irq_sparse/irq_dual/disk_io` 为 38/77/36 周期。完整表、原始输出和复现命令见 [动态中断调参文档](docs/day04/apic_tuning.md)、[quiet_tuning.csv](docs/day04/quiet_tuning.csv)、[window_tuning.csv](docs/day04/window_tuning.csv)。
+
+## D05 · 2027-01-01 · 设备与死锁模块最终验收（#20）
+
+在最新 `main da5aabd`（PR #32/#34/#35 已合并）上重新编译并验收。MinGW GCC 6.3、C++11、`-static`、HAL ABI 202602。
+
+|入口|结果|泄漏|
+|---|---|---|
+|`tools/accept.py`|W1～W3 **60/60**；W4 正确性通过、**448 周期、119.39、17.47、IRQ 204、参考分 100/100**|0/0/0|
+|W1|25 周期，4 进程，Det=1/Rec=1|0/0/0|
+|W3|62 周期，4 进程|0/0/0|
+|`tests/device_locks.wk`|18 周期，Det=1/Rec=1|0/0/0|
+|`tests/paging_deadlock.wk`|40 周期，Det=1/Rec=1|0/0/0|
+|`tests/blocks.wk`|5 周期，第三次空间不足为预期告警|0/0/0|
+|`tests/disk_io.wk`|36 周期|0/0/0|
+|`tests/irq_sparse.wk`|38 周期|0/0/0|
+|`tests/irq_dual.wk`|77 周期|0/0/0|
+
+`device_manager_test`、`deadlock_demo`、`memory_paging_test`、`disk_queue_test` 均通过。`deadlock_demo` 输出显示等待环 `[2,3]`、victim=3、恢复后无环、锁数量从 2 降至 0、唤醒回调 1 次且无重复唤醒。完整原始证据见 [第五天验收文档](docs/day05/acceptance.md)、`raw.txt` 与 `acceptance.csv`；个人报告、Word 日志和 AM/PM 运行附件保留本地。

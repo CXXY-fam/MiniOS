@@ -1,0 +1,11 @@
+test,total_ticks,completed,avg_turnaround,max_weighted,deadlocks_detected,deadlocks_recovered,frames_leaks,locks_leaks,disk_leaks,result
+accept-w1-w3,25,4,,,1,1,0,0,0,PASS
+w4,448,18,119.39,17.47,0,0,0,0,0,PASS
+w1,25,4,21.00,23.00,1,1,0,0,0,PASS
+w3,62,4,,,0,0,0,0,0,PASS
+device_locks,18,2,15.00,1.86,1,1,0,0,0,PASS
+paging_deadlock,40,2,37.00,7.00,1,1,0,0,0,PASS
+blocks,5,1,4.00,0.80,0,0,0,0,0,PASS_EXPECTED_WARN
+disk_io,36,4,,,0,0,0,0,0,PASS
+irq_sparse,38,1,,,0,0,0,0,0,PASS
+irq_dual,77,2,,,0,0,0,0,0,PASS
